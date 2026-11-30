@@ -134,3 +134,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### agent artifacts
+/project.md

@@ -2192,3 +2192,225 @@ The empirical and forensic findings of Phase 18C establish unambiguous guidance 
    - If cross-modal attention between audio and text representations is explored in Phase 19, regression loss cannot rely solely on standard MSE. The training objective must explicitly incorporate **Concordance Correlation Loss ($\mathcal{L}_{\text{CCC}} = 1 - \text{CCC}$)** or an explicit scale-preserving variance penalty to prevent the variance collapse observed under MSE loss on small clinical cohorts.
 
 ---
+
+
+## 23. Phase 21: Raw-Audio Feature Parity, Licensing Audit & Acoustic Modality Comparison
+
+### 1. Motivation & Deployment Parity Rationale
+All historical classical audio benchmarks (Phases 7–10) relied on precomputed OpenSMILE 2.3.0 CSVs bundled inside the E-DAIC release (`{pid}_OpenSMILE2.3.0_mfcc.csv` and `{pid}_OpenSMILE2.3.0_egemaps.csv`). Because the live `ml-engine/` inference service must extract acoustic features directly from raw participant `.wav` recordings on modest CPU hardware, Phase 21 (Roadmap Phase B) reconstructs raw-audio MFCC and eGeMAPS extraction pipelines from `.wav` files, quantifies numerical parity against the precomputed E-DAIC CSVs, audits open-source vs. commercial licensing constraints, and conducts a controlled Train/Dev comparison across MFCC-only, eGeMAPS-only, and combined MFCC + eGeMAPS representations.
+
+In accordance with strict split quarantine, the official E-DAIC Test split ($N=56$) remained **100% excluded** throughout all preflight checks, parity evaluations, extractions, CV folds, and Development comparisons.
+
+---
+
+### 2. Pre-Implementation Environment, `.wav` Census & License Audit
+
+#### A. Raw `.wav` Census Across Official Train ($N=163$) & Dev ($N=56$)
+All 219 Train and Development recordings were verified present at `ml-training/edaic-woz/data/{pid}_P/{pid}_AUDIO.wav`:
+
+| Split | Participants | Sample Rate Distribution | Channels | Bit Depth | Duration Mean $\pm$ Std (s) | Min–Max (s) |
+|---|---:|---|---|---|---:|---:|
+| **Train** | 163 | 16,000 Hz / 48,000 Hz | 1 (mono) / 2 (stereo) | `PCM_16` | $976.05 \pm 290.50$ | $414.8 - 1966.2$ |
+| **Dev** | 56 | 16,000 Hz / 48,000 Hz | 1 (mono) / 2 (stereo) | `PCM_16` | $933.55 \pm 216.06$ | $533.3 - 1420.0$ |
+| **Combined** | **219** | **16,000 Hz ($205$), 48,000 Hz ($14$)** | **1 ($205$), 2 ($14$)** | **`PCM_16` ($219$)** | — | — |
+
+Because 14 of the 219 sessions are recorded at **48,000 Hz stereo**, live and offline extractors must explicitly downmix multi-channel audio to mono and resample non-16 kHz recordings to `16,000 Hz` while avoiding unnecessary resampling on native `16,000 Hz` files.
+
+#### B. Environment & Licensing Gate (`license_and_env_gate.json`)
+- **Core Runtime**: Python 3.13 on Intel Core i5-12500H, 16 GB RAM, CPU-only execution; `scikit-learn==1.5.2` (BSD-3-Clause), `soundfile==0.14.0` (BSD-3-Clause), `scipy==1.17.1` (BSD-3-Clause), `psutil==7.2.2` (BSD-3-Clause), `pytest==8.3.3` (MIT).
+- **`librosa==0.11.0`** (260 kB wheel, **ISC License**): Permissive open-source license; commercial deployment is permitted without restriction.
+- **`opensmile==2.6.0`** (819 kB wheel, **audEERING Research License Agreement**): Strictly restricted to non-commercial academic research, teaching, and personal experimentation. Direct or indirect commercial product use (including serving models trained on or fed by `opensmile` features) requires a commercial license from audEERING GmbH.
+
+---
+
+### 3. Mathematical & DSP Extraction Specifications
+
+1. **Audio Loading & Normalization (`load_audio_mono_16k`)**:
+   - Reads native waveform via `soundfile.read(path, dtype="float32")` without forced resampling.
+   - Downmixes stereo inputs via channel averaging ($x_{\text{mono}} = \frac{1}{2}(x_L + x_R)$).
+   - Resamples to $f_s = 16,000\text{ Hz}$ using `soxr_hq` only when $f_{\text{orig}} \neq 16,000\text{ Hz}$.
+   - Sanitizes any non-finite samples to `0.0` with explicit warning logging.
+
+2. **MFCC Extractor (`librosa==0.11.0`, 39-d $\to$ 78-d `mean_std`)**:
+   - Windowing: $N_{\text{FFT}} = 512$, `win_length = 400` ($25\text{ ms}$), `hop_length = 160` ($10\text{ ms}$, $100\text{ Hz}$ frame rate), `window="hann"`, `center=True`.
+   - Mel filterbank & DCT: `n_mels = 128`, `fmin = 0.0`, `fmax = 8000.0`, `htk = True`, `n_mfcc = 13` ($c_0 \dots c_{12}$).
+   - Temporal derivatives: first-order $\Delta$ and second-order $\Delta\Delta$ computed with Savitzky-Golay `width = 9`, yielding $D = 39$ frame-level features.
+
+3. **eGeMAPS Extractor (`opensmile==2.6.0`, 23-d $\to$ 46-d `mean_std`)**:
+   - Configured with `FeatureSet.eGeMAPSv01a` and `FeatureLevel.LowLevelDescriptors` at $100\text{ Hz}$.
+   - Verified **exact 23-column name and ordering parity** (`exact_match = True`) against `{pid}_OpenSMILE2.3.0_egemaps.csv` (10 `*_sma3` + 13 `*_sma3nz`), whereas `eGeMAPSv02` outputs 25 columns (adding `F2bandwidth_sma3nz` and `F3bandwidth_sma3nz`).
+
+4. **Temporal Pooling (`pool_sequence`)**:
+   - Applies unbiased `mean_std` pooling (`ddof = 1`) from `ml-training/code/data/pooling.py`, producing $78$-d MFCC, $46$-d eGeMAPS, and $124$-d concatenated vectors.
+
+---
+
+### 4. Numerical Parity Audit (Raw `.wav` vs. Precomputed OpenSMILE 2.3.0)
+
+Evaluated on a deterministic sample of **12 Train/Dev participants** (6 Train: `302, 303, 304, 305, 601, 603`; 6 Dev: `300, 301, 306, 317, 617, 627`) spanning both WoZ ($<600$) and AI Ellie ($\ge 600$) regimes (`parity_metrics.csv`, `extractor_config.json`):
+
+| Extractor | Mean Pooled $r$ | Median Feature $r$ | Mean Pooled MAE | Mean Pooled RMSE | Max Abs Diff | Parity Verdict |
+|---|---:|---:|---:|---:|---:|---|
+| **`opensmile` eGeMAPS (`eGeMAPSv01a`, 46-d)** | **0.999787** | **0.949113** | 1.697948 | 4.444145 | 181.782410 | **High-fidelity parity** with OpenSMILE 2.3.0 |
+| **`librosa` MFCC (78-d)** | 0.099935 | 0.532320 | 13.036645 | 71.337126 | 724.559631 | **Distinct live-deployment representation** |
+
+#### Forensic Diagnosis of Parity Discrepancies:
+1. **eGeMAPS Sub-Session Anomalies**: Across 9 of the 12 sampled sessions, `opensmile==2.6.0` achieved $r = 1.000000$ and $\text{MAE} \le 0.01493$. Two outlier sessions drove the aggregate MAE: **PID `627`** (where the precomputed E-DAIC CSV contains `362,761` frames vs. `137,496` frames extracted from the `1,375.0` s WAV file, a $2.64\times$ frame-count mismatch in the precomputed release) and **PID `306`** ($\text{MAE} = 11.38553$, $r = 0.997673$).
+2. **MFCC Scale & Offset Divergence**: OpenSMILE 2.3.0 `cMfcc` applies $0.97$ pre-emphasis, Hamming windowing, cepstral liftering ($L=22$), and HTK amplitude scaling, whereas `librosa` computes dB-scaled log-mel power spectra without liftering. Consequently, `librosa` MFCCs define a distinct, internally consistent representation that **cannot** be fed into pre-trained OpenSMILE 2.3.0 `LinearSVC`/`Ridge` weights without retraining on `librosa` features.
+
+---
+
+### 5. Controlled Train ($N=163$) / Dev ($N=56$) Modality Comparison
+
+All three raw-extracted `mean_std` feature sets were extracted across all 219 Train/Dev sessions (`manifest.json`, zero Test IDs) and evaluated on identical Phase 9 deterministic 5-fold CV partitions (`RANDOM_SEED = 42`, in-fold `StandardScaler` inside `Pipeline`).
+
+#### A. Binary Classification (`PHQ_Binary` $\ge 10$, `LinearSVC`)
+
+| Representation | Dims | Threshold Mode ($\tau$) | Train OOF $F_1$ | Dev $F_1$ [95% CI] | Dev Bal. Acc | Dev ROC-AUC [95% CI] | Dev Prec / Rec | Dev CM (`TN/FP/FN/TP`) |
+|---|---:|---|---:|---:|---:|---:|---:|---|
+| **`raw_mfcc_librosa`** | 78 | Default ($\tau = 0.0$) | 0.3133 | 0.2857 [0.0000, 0.5265] | 0.5568 | 0.6686 [0.4886, 0.8367] | 0.3333 / 0.2500 | `38 / 6 / 9 / 3` |
+| **`raw_mfcc_librosa`** | 78 | OOF Cal. ($\tau^* = -3.6631$) | 0.3934 | 0.3333 [0.1667, 0.4722] | 0.4697 | 0.6686 [0.4886, 0.8367] | 0.2037 / 0.9167 | `1 / 43 / 1 / 11` |
+| **`raw_egemaps_opensmile`** | 46 | Default ($\tau = 0.0$) | 0.1563 | 0.2222 [0.0000, 0.4800] | 0.5379 | 0.5701 [0.3749, 0.7458] | 0.3333 / 0.1667 | `40 / 4 / 10 / 2` |
+| **`raw_egemaps_opensmile`** | 46 | OOF Cal. ($\tau^* = -1.3460$) | 0.3778 | 0.3750 [0.2034, 0.5205] | 0.5455 | 0.5701 [0.3749, 0.7458] | 0.2308 / 1.0000 | `4 / 40 / 0 / 12` |
+| **`raw_combined_mfcc_egemaps`** | 124 | Default ($\tau = 0.0$) | 0.3077 | **0.3846** [0.1053, 0.6061] | **0.6061** | **0.7008** [0.5306, 0.8551] | 0.3571 / 0.4167 | `35 / 9 / 7 / 5` |
+| **`raw_combined_mfcc_egemaps`** | 124 | OOF Cal. ($\tau^* = -3.7109$) | 0.3846 | 0.3793 [0.2105, 0.5333] | 0.5606 | **0.7008** [0.5306, 0.8551] | 0.2391 / 0.9167 | `9 / 35 / 1 / 11` |
+| *Phase 9 Ref: `raw_mfcc`* | 78 | Default ($\tau = 0.0$) | 0.2716 | *0.4000* | *0.6174* | *0.6761* | — | — |
+| *Phase 9 Ref: `raw_egemaps`* | 46 | Default ($\tau = 0.0$) | 0.1333 | *0.2222* | *0.5379* | *0.5057* | — | — |
+
+#### B. Continuous Regression (`PHQ_Score`, 0–24 Unclipped)
+
+| Representation | Model | Dims | Train OOF CCC | Dev CCC [95% CI] | Dev RMSE [95% CI] | Dev MAE [95% CI] | Dev $R^2$ | Dev Pearson $r$ |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **`raw_mfcc_librosa`** | `ridge` | 78 | 0.1340 | 0.1395 [-0.1008, 0.3479] | 7.4785 [5.9929, 8.9226] | 5.7309 [4.4730, 7.0559] | -0.7443 | 0.1472 |
+| **`raw_mfcc_librosa`** | `xgboost` | 78 | 0.0981 | 0.0669 [-0.1454, 0.2891] | 6.1697 [5.0475, 7.2100] | 4.9500 [3.9353, 6.0094] | -0.1872 | 0.0846 |
+| **`raw_egemaps_opensmile`** | `ridge` | 46 | 0.1077 | 0.0578 [-0.1897, 0.2522] | 6.2319 [5.2971, 7.1784] | 5.1614 [4.3004, 6.1099] | -0.2112 | 0.0695 |
+| **`raw_egemaps_opensmile`** | `xgboost` | 46 | 0.0787 | 0.0986 [-0.1172, 0.2682] | **5.8628** [4.8586, 6.8688] | **4.7769** [3.8583, 5.7481] | **-0.0720** | 0.1348 |
+| **`raw_combined_mfcc_egemaps`** | `ridge` | 124 | **0.1722** | **0.1678** [-0.0696, 0.3740] | 8.3396 [6.6892, 9.9290] | 6.4125 [4.9926, 7.8259] | -1.1691 | **0.1771** |
+| **`raw_combined_mfcc_egemaps`** | `xgboost` | 124 | 0.0518 | 0.0262 [-0.1813, 0.2542] | 6.1828 [4.8755, 7.3577] | 4.9397 [3.9373, 5.9532] | -0.1922 | 0.0340 |
+| *Phase 9 Ref: `raw_mfcc`* | `ridge` | 78 | *0.2174* | *0.2844* | *6.2167* | — | — | — |
+| *Phase 9 Ref: `raw_egemaps`* | `ridge` | 46 | *0.0733* | *0.0273* | *6.3981* | — | — | — |
+
+#### C. Key Empirical Takeaways
+1. **Classification**: Combining `librosa` MFCC + `opensmile` eGeMAPS (`124-d`, $\tau = 0.0$) achieves the strongest raw-extracted classification performance (**Dev $F_1 = 0.3846$, Bal. Acc $= 0.6061$, ROC-AUC $= 0.7008$**), outperforming both unimodal raw extractors on $F_1$ and ROC-AUC. Train-OOF threshold calibration ($\tau^*$) yields extreme negative thresholds ($-3.66$ to $-1.35$) that over-predict positives on Dev ($\text{Recall} \ge 0.9167$, $\text{FP} = 35\text{–}43$), confirming that default $\tau = 0.0$ remains preferable for `LinearSVC` here.
+2. **Regression**: Raw-extracted `librosa` MFCC (`Ridge` Dev $\text{CCC} = 0.1395$) trails precomputed OpenSMILE 2.3.0 `raw_mfcc` ($\text{CCC} = 0.2844$), while `raw_combined_mfcc_egemaps` (`Ridge`) achieves the highest raw-extracted CCC ($0.1678$) at the cost of higher RMSE ($8.3396$) due to $124$-d variance on $N=163$ Train participants. `raw_egemaps_opensmile` with `XGBoost` achieves the lowest regression error ($\text{RMSE} = 5.8628$, $\text{MAE} = 4.7769$).
+
+---
+
+### 6. CPU Latency, Memory Benchmarks & `ml-engine/` Deployment Recommendation
+Measured across all 219 Train/Dev sessions (`extract_train_dev.py`, `max_workers = 6` on Intel i5-12500H):
+- **Total Wall Time (219 sessions)**: `1322.4 s` (~22.0 min).
+- **Mean Single-Session CPU Time (~15-min interview)**: `34.94 s` total:
+  - `librosa` MFCC (39-d $\to$ 78-d): **`1.24 s`** ($1.2389\text{ s}$) per session.
+  - `opensmile` eGeMAPS (`eGeMAPSv01a`, 23-d $\to$ 46-d): **`33.22 s`** ($33.2206\text{ s}$) per session (**$26.8\times$ slower** than `librosa` MFCC).
+- **Peak Worker RSS Memory**: `484.78 MB`.
+
+**Deployment Recommendation for `ml-engine/`**:
+- For **commercial or low-latency CPU deployment** of `ml-engine/`, **`librosa` MFCC (`raw_mfcc_librosa`, 78-d)** is the clear practical recommendation: it is **ISC-licensed** (commercial-safe), runs in **~1.24 s** per 15-minute interview (and $<50\text{ ms}$ per conversational turn), and preserves competitive ranking discrimination ($\text{ROC-AUC} = 0.6686$).
+- **`opensmile` eGeMAPS** improves combined classification ROC-AUC to $0.7008$ for **non-commercial academic research**, but incurs a $26.8\times$ latency penalty and requires a commercial audEERING license before any commercial deployment.
+
+---
+
+### 7. Deliverables, Unit Tests & Verification Evidence
+- **Code (`ml-training/code/raw_audio_parity_v1/`)**: `extractors.py`, `run_parity_check.py`, `extract_train_dev.py`, `run_modality_comparison.py`.
+- **Extracted Train/Dev Datasets (`ml-training/dataset/raw_audio_parity_v1/`)**: `raw_mfcc__mean_std.csv`, `raw_egemaps__mean_std.csv`, `raw_combined__mean_std.csv`, `extraction_telemetry.csv`, `manifest.json` ($N=219$, 0 Test IDs).
+- **Outputs (`ml-training/outputs/raw_audio_parity_v1/`)**: `audit/preflight_audit.md`, `audit/license_and_env_gate.json`, `parity/parity_report.md`, `parity/parity_metrics.csv`, `parity/extractor_config.json`, `summaries/*.csv`, and 12 participant-level prediction CSVs (`predictions/`).
+- **Unit & Integration Tests (`ml-training/code/tests/test_raw_audio_parity_phase21.py`)**: 4/4 Phase 21 tests passing; full repository suite **`140 passed, 0 failed`** in `106.57 s` (`python -m pytest --import-mode=importlib ml-training/code/tests -v`).
+
+---
+
+
+## 24. Phase 22: Participant-Only ASR Evaluation, Quality Audit & Downstream DistilBERT Drift Analysis
+
+### 1. Motivation & Participant-Only Acoustic Boundary
+In a voice-first screening interaction, the `ml-engine/` inference service must generate text transcripts directly from live participant speech recordings rather than relying on pre-authored reference transcripts. Because Phase 18B established frozen DistilBERT chunk representations (`whole__median`, `concat__mean` for classification; `whole__mean_std`, `middle__mean` for regression) on E-DAIC reference transcripts, Phase 22 (Roadmap Phase C) evaluates CPU-feasible offline Automatic Speech Recognition (ASR) on strictly participant-only speech and quantifies downstream **Reference-vs-ASR representation drift** on the official Development split ($N=56$, with official Test $N=56$ strictly quarantined).
+
+---
+
+### 2. Pre-Implementation Audio/Interviewer Audit & Resource/License Gate
+
+#### A. E-DAIC Audio & Transcript Schema Audit (`preflight_audit.md`)
+Across all 163 Train and 56 Development sessions ($N=219$):
+- **Completeness & Schema**: 0 missing or empty `{pid}_Transcript.csv` files; comma-delimited schema `Start_Time,End_Time,Text,Confidence` (20,512 total rows; 0 NaNs, 0 negative or inverted timestamps).
+- **Audio Format Heterogeneity**: 205 recordings are `16,000 Hz` mono (`PCM_16`), whereas 14 recordings (10 Train, 4 Dev) are `48,000 Hz` stereo (`PCM_16`).
+- **Non-Participant Gaps & Edge Cases**:
+  - The union of `[Start_Time, End_Time]` intervals covers a mean ratio of `0.6417` (Train) and `0.6155` (Dev) of total `AUDIO.wav` duration, confirming ~36–39% of `AUDIO.wav` consists of silence or interviewer (Ellie) turns.
+  - **Overlapping Intervals**: 49/163 Train and 19/56 Dev sessions contain overlapping transcript intervals (e.g., PID `301` raw interval sum $= 1,321.70\text{ s}$ vs. WAV $= 823.90\text{ s}$, union $= 822.10\text{ s}$).
+  - **Out-of-Bounds Timestamp**: Dev PID `632` row 74 (`Start_Time = 1166.1`, `End_Time = 1167.3`) exceeds `632_AUDIO.wav` duration (`1,155.00 s`).
+- **Canonical Slicing Rule**: Load `{pid}_AUDIO.wav` via `soundfile.read(dtype="float32")`, downmix multi-channel to mono, resample via `soxr_hq` to `16,000 Hz` only when $f_{\text{orig}} \neq 16,000\text{ Hz}$, clamp intervals to $[0.0, T_{\text{wav}}]$, discard $e \le s$, merge overlapping/adjacent intervals (`0.0 s` padding to prevent Ellie bleed-through), and concatenate sample-exact slices.
+
+#### B. Resource & License Gate (`resource_license_gate.json`)
+- **Packages**: `faster-whisper==1.2.1` (**MIT**), `ctranslate2==4.9.1` (**MIT**), `onnxruntime==1.32.0` (built-in Silero VAD), `jiwer==4.0.0` (**Apache-2.0**), `scikit-learn==1.5.2` preserved.
+- **Candidate Models (`Systran/faster-whisper-*`, CPU `int8`, MIT License)**:
+  - `tiny.en` (~39M params): ~78.1 MB disk, ~500–800 MB RAM.
+  - `base.en` (~74M params): ~148.0 MB disk, ~800–1,200 MB RAM.
+  - `small.en` (~244M params): ~486.0 MB disk, ~1,400–1,800 MB RAM.
+- **Privacy Guarantee**: 100% offline local CPU inference keeps sensitive clinical speech on-premise with zero third-party cloud API transmission.
+
+---
+
+### 3. Sequential Small-Sample ASR Benchmark & Model Selection
+
+To guarantee uncontaminated CPU latency, Real-Time Factor ($\text{RTF} = t_{\text{transcribe}} / t_{\text{audio}}$), and peak RSS measurements, `tiny.en`, `base.en`, and `small.en` (`compute_type="int8"`, `cpu_threads=6`, `vad_filter=True`, `condition_on_previous_text=False`) were benchmarked sequentially on **12 balanced Dev participants** (6 `PHQ_Binary = 1`, 6 `PHQ_Binary = 0`; WoZ and AI Ellie regimes):
+
+| Model (`Systran/faster-whisper-*`) | Mean WER | Median WER | Mean CER | Mean RTF | Mean CPU (s) | Peak RSS (MB) | Word Ratio | Known Whisper Hallucination Phrases |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`tiny.en`** | 0.2349 | 0.1880 | 0.1716 | **0.0284** | 15.82 | 847.5 | 1.0263 | **0 / 12** |
+| **`base.en`** | 0.2250 | **0.1734** | 0.1666 | 0.0523 | 29.02 | 914.9 | 1.0173 | **0 / 12** |
+| **`small.en`** (Selected) | **0.2148** | 0.1751 | **0.1596** | 0.1116 | 61.41 | 1128.9 | **1.0081** | **0 / 12** |
+
+- **Hallucination & Contamination Audit**: Across all 36 sample runs, **0** known Whisper boilerplate hallucination phrases (`"thank you for watching"`, `"subscribe"`, etc.) occurred. Automated 3-gram repetition flags triggered only on natural spoken conversational fillers (e.g., `"i don't know"` in long interviews), while **PID `300`** exhibited a high-insertion outlier (`word_ratio = 1.3727`, $\text{WER} = 0.5870$ with `small.en`) after Silero VAD removed `06:14.624` of low-SNR audio. Zero interviewer speech was included due to unpadded `[Start_Time, End_Time]` participant slicing.
+- **Full Development Split Transcription ($N=56$, `small.en`)**: Achieved **Mean $\text{WER} = 0.2191$** (median `0.1974`), **Mean $\text{CER} = 0.1604$** (median `0.1407`), **Mean $\text{RTF} = 0.1027$** (~$9.7\times$ real-time on Intel i5-12500H, mean `55.09 s` per interview, total wall time `3,171.72 s`), **Peak RSS $= 655.2\text{ MB}$**, and **0 empty transcripts**.
+
+---
+
+### 4. Downstream DistilBERT Drift Analysis (Reference vs. ASR)
+
+All 56 Dev ASR transcripts (`dev_asr_transcripts.csv`) were encoded through the exact Phase 18B frozen `distilbert/distilbert-base-uncased` pipeline (`CHUNK_SIZE = 250`, `STRIDE = 190`, attention-mask-aware mean pooling, yielding **434 ASR chunks**), and evaluated using the frozen Phase 18B Train-fitted models (`LinearSVC` with frozen Train-OOF $\tau^*$; `Ridge` unclipped) with zero Dev refitting or tuning. For `concat__mean`, two Dev ASR transcripts (`[473, 670]`) had $K < 3$ chunks, yielding $N=54$ native ASR and **$N=53$ matched complete-segment** participants.
+
+#### A. Classification Drift (`PHQ_Binary` $\ge 10$, `LinearSVC`)
+
+| Representation | Source | $N$ | $F_1$ | Bal. Acc | ROC-AUC | Prec | Rec | CM (`TN/FP/FN/TP`) | Binary Agreement |
+|---|---|---:|---:|---:|---:|---:|---:|---|---:|
+| **`whole__median`** | Reference | 56 | 0.4516 | 0.6553 | 0.6591 | 0.3684 | 0.5833 | `32 / 12 / 5 / 7` | — |
+| **`whole__median`** | ASR (`small.en`) | 56 | 0.2500 | 0.5606 | **0.6799** | 0.5000 | 0.1667 | `42 / 2 / 10 / 2` | **0.7321** |
+| **`concat__mean`** | Reference (native) | 54 | 0.4615 | 0.6607 | 0.6210 | 0.3333 | 0.7500 | `24 / 18 / 3 / 9` | — |
+| **`concat__mean`** | ASR (native) | 54 | 0.2609 | 0.5298 | **0.6687** | 0.2727 | 0.2500 | `34 / 8 / 9 / 3` | — |
+| **`concat__mean`** | Reference (matched) | 53 | 0.4737 | 0.6677 | 0.6321 | 0.3462 | 0.7500 | `24 / 17 / 3 / 9` | — |
+| **`concat__mean`** | ASR (matched) | 53 | 0.2609 | 0.5274 | **0.6626** | 0.2727 | 0.2500 | `33 / 8 / 9 / 3` | **0.6415** |
+
+#### B. Regression Drift (`PHQ_Score`, `Ridge`, Unclipped)
+
+| Representation | Source | $N$ | Lin's CCC | RMSE | MAE | $R^2$ | Pearson $r$ | Mean $|\hat{y}_{\text{ref}} - \hat{y}_{\text{asr}}|$ |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| **`whole__mean_std`** | Reference | 56 | 0.4048 | 5.3423 | 4.4008 | 0.1099 | 0.4307 | — |
+| **`whole__mean_std`** | ASR (`small.en`) | 56 | **0.5427** | **5.1632** | **3.9288** | **0.1686** | **0.5464** | **2.4207** |
+| **`middle__mean`** | Reference | 56 | 0.4022 | 5.1890 | 4.2374 | 0.1602 | 0.4685 | — |
+| **`middle__mean`** | ASR (`small.en`) | 56 | 0.3834 | 5.7831 | 4.8209 | -0.0431 | 0.4469 | **1.9302** |
+
+#### C. Paired Participant-Level Bootstrap Drift ($\Delta = \text{ASR} - \text{Reference}$, $B=1,000$, Seed `42`)
+
+| Representation | Task | Metric | $N$ | Point $\Delta$ | 95% Bootstrap CI | Zero Crossed? |
+|---|---|---|---:|---:|---|:---:|
+| **`whole__median`** | Class. | $F_1$ | 56 | -0.2016 | $[-0.4950, +0.0756]$ | YES |
+| **`whole__median`** | Class. | ROC-AUC | 56 | +0.0208 | $[-0.0914, +0.1334]$ | YES |
+| **`concat__mean`** | Class. | $F_1$ | 53 | -0.2128 | $[-0.4845, +0.0176]$ | YES |
+| **`concat__mean`** | Class. | ROC-AUC | 53 | +0.0305 | $[-0.1385, +0.1945]$ | YES |
+| **`whole__mean_std`** | Regr. | Lin's CCC | 56 | +0.1379 | $[-0.0325, +0.2940]$ | YES |
+| **`whole__mean_std`** | Regr. | RMSE | 56 | -0.1791 | $[-1.1201, +0.7563]$ | YES |
+| **`middle__mean`** | Regr. | Lin's CCC | 56 | -0.0189 | $[-0.1327, +0.0913]$ | YES |
+| **`middle__mean`** | Regr. | RMSE | 56 | +0.5941 | $[-0.0433, +1.1852]$ | YES |
+
+#### D. Drift Verdict & `ml-engine/` Failure-Mode Handling
+1. **Classification Calibration Shift**: Rank discrimination (`ROC-AUC`) is **preserved or slightly improved** under ASR (`0.6591` $\to$ `0.6799` on `whole__median`), whereas thresholded $F_1$ drops (`0.4516` $\to$ `0.2500`) because the frozen Reference $\tau^* = 0.0531$ becomes overly conservative on ASR margins (Recall drops `0.5833` $\to$ `0.1667`). Live `ml-engine/` deployment must therefore either recalibrate $\tau^*$ on Train ASR transcripts or expose continuous decision margins alongside questionnaire comparison.
+2. **Regression Resilience**: `whole__mean_std` (`Ridge`) exhibits strong resilience to `~21.9%` ASR WER ($\text{CCC} = 0.5427$ vs. $0.4048$ Reference; $\text{RMSE} = 5.1632$ vs. $5.3423$), while `middle__mean` preserves CCC parity ($0.3834$ vs. $0.4022$).
+3. **Production Failure Modes**: `asr_transcriber.py` guards against empty/silent audio ($\text{RMS} < 10^{-6}$ returning `""`), 48 kHz stereo recordings, and short interviews yielding $K < 3$ chunks (falling back gracefully from `concat__mean` to `whole__median` / `whole__mean_std` when $K < 3$).
+
+---
+
+### 5. Deliverables & Automated Test Evidence
+- **Code (`ml-training/code/asr_eval_v1/`)**: `asr_transcriber.py`, `run_asr_sample_benchmark.py`, `transcribe_dev_full.py`, `evaluate_distilbert_drift.py`.
+- **Datasets (`ml-training/dataset/asr_eval_v1/`)**: `dev_asr_transcripts.csv` ($N=56$), `distilbert_asr_chunk_embeddings.npy` `(434, 768)`, and pooled Dev feature matrices (0 Test IDs).
+- **Outputs (`ml-training/outputs/asr_eval_v1/`)**: `audit/preflight_audit.md`, `audit/resource_license_gate.json`, `reports/asr_selection_report.md`, `reports/asr_config.json`, `reports/dev_full_asr_summary.json`, `drift/drift_comparison_table.csv`, `drift/drift_bootstrap_ci.csv`, `drift/drift_report.md`, and paired Dev prediction CSVs.
+- **Unit & Integration Tests (`ml-training/code/tests/test_asr_eval_phase22.py`)**: 6/6 tests passing; full repository suite **`146 passed, 0 failed`** in `22.33 s` (`python -m pytest --import-mode=importlib ml-training/code/tests -v`).
+
+---
