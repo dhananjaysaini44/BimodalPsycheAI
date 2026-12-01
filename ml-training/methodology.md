@@ -2581,3 +2581,78 @@ With all unimodal and multimodal model architectures, feature representations, a
 - **Unit & Integrity Tests (`ml-training/code/tests/test_multimodal_final_test_phase24.py`)**: 5/5 tests passing (zero Test-in-Train+Dev leakage, `< 1e-6` metric reproduction, `< 1e-7` `.joblib` reload parity).
 
 ---
+
+
+
+## 27. Phase 25: Production CPU Inference Deployment in `ml-engine/` (Priority 4)
+
+### 1. Production Model Serialization, Artifact Parity & Zero-Leakage Governance
+Following the one-time Phase 24 Official Test evaluation, Priority 4 deploys the frozen `Train + Dev` ($N=219$ full cohort; $N=211$ complete-segment `concat__mean` cohort) pipelines into the CPU-compatible FastAPI inference service (`ml-engine/`). A reproducible CLI pipeline (`ml-training/code/export_production_models.py`) synchronizes the four locked Phase 24 multimodal `.joblib` bundles from `ml-training/outputs/multimodal_final_test_v1/models/` and deterministically exports the four standalone `Train + Dev` unimodal `.joblib` pipelines (`test_pids_in_training = 0`) into `ml-engine/models/` alongside `manifest.json` (`reload_max_diff = 0.0` $< 10^{-7}$ across all eight artifacts):
+
+| Model ID (`.joblib`) | Production Role | Cohort $N$ | Feature Dim | Reload Parity Error | SHA-256 Prefix |
+|---|---|---:|---:|---:|:---|
+| **`early_logreg__whole_median.joblib`** | Primary Classification ($K \ge 1$, $\tau^* = 0.2139$) | 219 | 892 | `0.00e+00` | `6f13a15fe80e` |
+| **`early_logreg__concat_mean.joblib`** | Primary Long-Session Classification ($K \ge 3$, $\tau^* = 0.4664$) | 211 | 2,428 | `0.00e+00` | `43af04798568` |
+| **`early_ridge__audio_combined_124__whole_mean_std.joblib`** | Primary Regression (`PHQ_Score`, unclipped + clamped) | 219 | 1,660 | `0.00e+00` | `e637c05754e9` |
+| **`late_convex__audio_combined_ridge__text_whole_mean_std_ridge.joblib`** | Conservative Regression Fallback ($w_a = 0.10, w_t = 0.90$) | 219 | 124 / 1,536 | `0.00e+00` | `2cfce52e55fa` |
+| **`unimodal_audio_combined_124_cls.joblib`** | Voice-Only Classifier (`LinearSVC` + Platt, $\tau^* = 0.1836$) | 219 | 124 | `0.00e+00` | `1a996fc53985` |
+| **`unimodal_audio_combined_ridge_reg.joblib`** | Voice-Only Regressor (`Ridge`, $\alpha = 1.0$) | 219 | 124 | `0.00e+00` | `b917eb7abb66` |
+| **`unimodal_text_whole_median_cls.joblib`** | Text-Only Classifier (`LinearSVC` + Platt, $\tau^* = 0.2506$) | 219 | 768 | `0.00e+00` | `66a2275cdb1f` |
+| **`unimodal_text_whole_mean_std_ridge_reg.joblib`** | Text-Only Regressor (`Ridge`, $\alpha = 0.001$) | 219 | 1,536 | `0.00e+00` | `af76dcc9d2df` |
+
+- **Pinned Foundation Models**: `Systran/faster-whisper-small.en` (`device="cpu"`, `compute_type="int8"`), `distilbert/distilbert-base-uncased` (`device="cpu"`, `eval()`), and `opensmile.Smile` (`eGeMAPSv01a` Low-Level Descriptors).
+
+---
+
+### 2. Runtime Inference Architecture & Dual-Pathway Isolation Guardrails
+- **Startup Singleton (`ModelRegistry` via FastAPI `lifespan`)**: Loads all 8 `.joblib` bundles, `manifest.json` (with SHA-256 verification), `openSMILE`, `faster-whisper-small.en`, and `distilbert-base-uncased` once at application startup (`ml-engine/app/main.py` and `app/services/model_registry.py`), avoiding per-request model initialization overhead.
+- **Audio Branch (124-d CPU, `app/services/audio_service.py`)**: Validates `.wav` payloads via `soundfile`, downmixes multi-channel audio to mono, resamples to `16,000 Hz` (`soxr_hq`) when needed, flags `silent_audio` ($\text{RMS} < 10^{-6}$ or duration $< 0.1\text{ s}$) and `short_audio` ($< 1.0\text{ s}$), and extracts 39-d `librosa` MFCC + 23-d `openSMILE` eGeMAPS LLDs with `mean_std` pooling (`ddof=1`), matching `raw_audio_parity_v1/extractors.py` (`max_abs_diff = 0.00e+00`).
+- **ASR & Text Branch (CPU, `app/services/asr_service.py`, `app/services/text_service.py`)**: Runs `faster-whisper-small.en` (`vad_filter=True`, `condition_on_previous_text=False`) with a lightweight boilerplate hallucination filter (`"thank you for watching"`, `"please subscribe"`, etc.). Encodes participant-only text through frozen `distilbert-base-uncased` ($W=250$, $S=190$, attention-mask-aware mean pooling) into `whole__median` (768-d), `whole__mean_std` (1,536-d, with safe zero-std `[mean, 0]` when $K=1$ to eliminate single-chunk `NaN`s), and `concat__mean` (2,304-d when $K \ge 3$).
+- **Dynamic Routing, Fallbacks & Isolation (`app/services/fusion_service.py`)**:
+  - **Primary Multimodal Routing**: Uses `early_ridge__audio_combined_124__whole_mean_std` returning both unclipped `raw_score` and `[0.0, 24.0]` `display_score`, and routes classification dynamically to `early_logreg__concat_mean` when $K \ge 3$ or `early_logreg__whole_median` when $K < 3$ (`model_variant` explicitly returned).
+  - **Graceful Fallbacks**: Supports `late_convex` (`0.10` audio / `0.90` text) via `use_late_fallback=True`; routes `typed_response=True` or silent/corrupted audio to text-only inference (`text_only_typed_response` / `text_only`) without fabricating audio features; and routes empty-ASR audio-only inputs to `audio_only` with an explicit `empty_asr_low_confidence_audio_regression` warning flag (reflecting Phase 24 unimodal audio Test $\text{CCC} = 0.0724$).
+  - **Dual-Pathway & Privacy Isolation**: Enforces HTTP `422` on non-empty `prompt` or `phq8_answers` fields and on mismatched `participant_id`/`response_id`, never logs raw audio bytes or participant transcripts, and attaches non-diagnostic clinical screening-support framing to all outputs.
+
+---
+
+### 3. FastAPI Endpoint Specification & Spring Boot (`MlAnalysisClient`) Contract Alignment
+Because `backend/src/main/resources/application.properties` enforces `spring.jackson.deserialization.fail-on-unknown-properties=true`, `/analyze/text/`, `/analyze/voice/`, and `/fusion/` return **strictly** the 4-field `ModelAnalysisResult` schema (`score`, `probability`, `severity` $\in \{\text{"LOW"}, \text{"MODERATE"}, \text{"HIGH"}\}$, `explanation`; Pydantic `extra="forbid"`), while `/fusion/multimodal` exposes the full Phase 24 diagnostic payload (`ml-engine/api_report.md`):
+
+| Method | Route | Contract / Schema | Error Codes | `MlAnalysisClient` Mapping |
+|:---|:---|:---|:---|:---|
+| `GET` | `/health` | Readiness status + 11 loaded artifacts (`test_pids_in_training=0`) | `200` | Service health check |
+| `POST` | `/orchestrator/sentiment` | `{"text"}` $\to$ `{"sentiment_score"}` ($[-1.0, 1.0]$) | `200`, `422` | `analyzeSentiment(text)` |
+| `POST` | `/orchestrator/crisis` | `{"text"}` $\to$ `{"is_crisis"}` | `200`, `422` | `detectCrisis(text)` |
+| `POST` | `/analyze/text/` | `{"text", "typed_response"}` $\to$ strict 4-field `ModelAnalysisResult` | `200`, `422`, `503` | `analyze(text)` |
+| `POST` | `/analyze/voice/` | `multipart/form-data` (`file`) $\to$ strict 4-field `ModelAnalysisResult` | `200`, `400`, `422`, `503` | `analyze(audioFile)` |
+| `POST` | `/fusion/` | `{"text_score", "text_probability", "voice_score", "voice_probability"}` $\to$ `ModelAnalysisResult` | `200`, `422`, `503` | `fuse(text, voice)` |
+| `POST` | `/fusion/multimodal` | `multipart/form-data` (`file`, `text`, IDs, flags) $\to$ `MultimodalFusionResponse` | `200`, `422`, `503` | Extended multimodal endpoint |
+
+---
+
+### 4. End-to-End CPU Latency & Memory Profiling
+Measured on CPU (`bert_device="cpu"`, `faster-whisper-small.en` `int8`) using a synthetic `10.0 s` `16,000 Hz` mono WAV and 12-sentence participant text (`ml-training/outputs/ml_engine_benchmark_v1/cpu_benchmark_metrics.json`; zero official E-DAIC Test audio):
+
+| Pipeline Stage | Wall-Clock Latency (s) | Memory (RSS) | Notes |
+|---|---:|---:|:---|
+| **Startup `ModelRegistry.load_all()`** | `10.0979` | `1,218.15 MB` | One-time `lifespan` initialization (11 artifacts) |
+| **Audio Extraction (124-d MFCC + eGeMAPS)** | `3.1173` | — | `10.0 s` WAV ($\text{RTF} = 0.3117$) |
+| **Faster-Whisper `small.en` ASR (`int8`)** | `2.2805` | — | `10.0 s` WAV ($\text{RTF} = 0.2281$, `vad_filter=True`) |
+| **DistilBERT Encoding ($W=250, S=190$)** | `0.2460` | — | Masked mean pooling on CPU |
+| **End-to-End `/fusion/multimodal` (Audio + Text)** | **`0.3955`** | **`1,401.68 MB` peak** | $\text{RTF} = 0.0396$ (well within `16 GB` RAM budget) |
+
+---
+
+### 5. Automated Verification, Edge-Case Testing & Forensic Audit Summary
+- **Priority 4 Test Suite (`ml-engine/tests/test_ml_engine_priority4.py`)**: **`6 passed, 0 failed, 0 skipped`** (`18.11 s` in final verification), covering `/health` and `/orchestrator/*` preservation, Phase 24 SHA-256 and `< 1e-7` reload parity, strict 4-field `MlAnalysisClient` JSON contracts, silent/corrupted audio handling (`200` silent vs. `400` corrupt), $K=1$ zero-NaN `whole__mean_std` and $K \ge 3$ dynamic routing, `typed_response` isolation, empty-ASR low-confidence audio-only fallback, and HTTP `422` guardrails on mismatched IDs or `prompt`/`phq8_answers`.
+- **Regression Suite (`ml-training/code/tests`)**: **`160 passed, 0 failed, 0 skipped`** (`24.31 s`).
+- **Independent Forensic Audit (`ml-training/outputs/ml_engine_benchmark_v1/forensic_audit_report.md`)**: **`PASS`** (`0` blockers), confirming 100% `app.openapi()` / `MlAnalysisClient` / `api_report.md` parity, Phase 24 SHA-256 match, `test_pids_in_training = 0`, and zero logged transcripts or Test PIDs.
+
+---
+
+### 6. Deliverables & Downstream Integration Traceability
+- **Export CLI**: `ml-training/code/export_production_models.py`.
+- **Service & API (`ml-engine/`)**: `app/main.py`, `app/schemas/analysis.py`, `app/services/{model_registry,audio_service,asr_service,text_service,fusion_service}.py`, `app/routers/{voice_analysis,text_analysis,fusion,orchestrator}.py`, `tests/test_ml_engine_priority4.py`, `api_report.md`, `models/README.md`, `requirements.txt`.
+- **Priority 5 Readiness**: `ml-engine/` is ready for full-stack Dockerization and `backend/` $\leftrightarrow$ `frontend/` integration in Priority 5 (noting `.gitignore` should add `ml-engine/models/*.joblib` and `ml-engine/models/manifest.json` prior to staging).
+
+---
