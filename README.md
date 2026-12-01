@@ -92,8 +92,8 @@ For visual workflows and data structures, see [`docs/diagrams/`](docs/diagrams/)
 
 | Document | Purpose |
 |:---|:---|
-| [`report.md`](report.md) | Complete repository catalog (`ml-training/` & `ml-engine/`), disk footprints, and Priority 1–4 deployment readiness map |
-| [`report.html`](report.html) | Unified, PDF-exportable technical report combining full methodology (Sections 1–27) with all 42 inline visualizations |
+| [`report.md`](report.md) | Complete repository catalog (`ml-training/` & `ml-engine/`), disk footprints, and deployment readiness map |
+| [`report.html`](report.html) | Unified, PDF-exportable technical report combining full methodology with all 42 inline visualizations |
 | [`ml-engine/api_report.md`](ml-engine/api_report.md) | Live FastAPI endpoints, strict `MlAnalysisClient` schemas, internal pipeline, and CPU latency/RAM benchmarks |
 | [`ml-training/index.html`](ml-training/index.html) | Interactive visualization portal across Phases 1–24 and the **Deployed Models** Official Test gallery |
 | [`ml-training/methodology.md`](ml-training/methodology.md) | Complete forensic experimental logbook (Sections 1–27 / Phases 1–25) |
