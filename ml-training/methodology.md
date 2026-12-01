@@ -1,12 +1,14 @@
 # E-DAIC Benchmark: Data Understanding, Feature Extraction & Pooling Methodology
 
-This document provides a comprehensive technical record of the audit, schema discovery, feature extraction, and temporal pooling pipeline implemented for the Extended Distress Analysis Interview Corpus (E-DAIC) depression-detection benchmark.
+This document provides a comprehensive technical record of the audit, schema discovery, feature extraction, temporal pooling, and multimodal fusion pipeline implemented for the Extended Distress Analysis Interview Corpus (E-DAIC) depression-detection benchmark.
+
+> **Document Structure & Phase Sequencing**: Sections 1–20 document Foundation Phases 1–16 (with Phases 14 and 16 deferred); Section 21 covers Text Phases 17A–17C; Section 22 covers DistilBERT & Attention Phases 18A–18C; and Sections 23–25 cover Deployment-Driven Phases 21–23 (with Phases 19–20 intentionally re-sequenced; see the Phase Sequencing Note between Phase 18C and Phase 21).
 
 ---
 
 ## 1. Executive Summary & Workflow Progression
 
-The benchmark pipeline was established in five systematic phases to eliminate legacy ambiguities, resolve split-dependent formatting variations, isolate target labels, and construct reproducible participant-level feature matrices:
+The benchmark pipeline was established in five systematic foundation phases (subsequently expanded across audio, text, ASR, and multimodal fusion phases through Phase 23; see the Phase Sequencing & Deployment Re-Prioritization Note between Phase 18C and Phase 21) to eliminate legacy ambiguities, resolve split-dependent formatting variations, isolate target labels, and construct reproducible participant-level feature matrices:
 
 ```mermaid
 flowchart TD
@@ -67,7 +69,7 @@ Because `E-DAIC Manual.pdf` utilized compressed streams and Adobe CID ToUnicode 
 
 ### 2.3 Legacy Notebook Audit & Bug Identification
 Review of existing notebooks in `code/` (`MFCC (mean).ipynb`, `Baseline_models.ipynb`, etc.) uncovered two major methodological issues:
-1. **Feature Identity Confusion**: The function `extract_mfcc` was pointed to `BoAW_openSMILE_2.3.0_MFCC.csv` (a 100-dimensional Bag-of-Words histogram) rather than raw MFCCs (`OpenSMILE2.3.0_mfcc.csv`, 39 acoustic features). The raw acoustic features had never actually been extracted.
+1. **Feature Identity Confusion**: The function `extract_mfcc` was pointed to `BoAW_openSMILE_2.3.0_MFCC.csv` (a 100-dimensional Bag-of-Words histogram) rather than raw MFCCs (`OpenSMILE2.3.0_mfcc.csv`, 39 acoustic features). The raw acoustic features had never been extracted.
 2. **Hardcoded Drive Literals**: Notebooks referenced `F:\EDAIC-WOZ\data`, which failed in the current environment (`e:\EDAIC-WOZ`).
 
 ---
@@ -1175,7 +1177,7 @@ In strict adherence to repository leakage prevention protocols:
 
 #### 5. Finalized Phase 17B Benchmark Results
 
-###### Binary Classification (`PHQ_Binary`, Development Split $N=56$, Positive Prevalance $21.4\%$)
+##### Binary Classification (`PHQ_Binary`, Development Split $N=56$, Positive Prevalence $21.4\%$)
 *Model*: `LinearSVC(C=1.0)` with `StandardScaler()`. Calibrated threshold $\tau^*$ derived strictly on Train OOF.
 
 | Representation | Dim | Calibrated $\tau^*$ | Train OOF $F_1$ | Train OOF BalAcc | Dev $F_1$ | Dev BalAcc | Dev ROC-AUC | Dev Precision | Dev Recall | Dev Accuracy | Dev Confusion (TN/FP/FN/TP) |
@@ -1250,7 +1252,7 @@ Prior to expanding model complexity or introducing fine-tuning architectures, Ph
 
 #### 2. Controlled Hyperparameter Search Protocols
 
-###### Classification Head Tuning (`LinearSVC`)
+##### Classification Head Tuning (`LinearSVC`)
 - **Target**: `PHQ_Binary` ($\ge 10$).
 - **Search Space**: Regularization penalty $C \in [0.001, 0.01, 0.1, 1.0, 10.0, 100.0]$ and class weighting `class_weight` $\in [\text{None}, \text{"balanced"}]$.
 - **Validation Protocol**: 5-Fold Stratified Cross-Validation on Train ($N=163$).
@@ -1259,7 +1261,7 @@ Prior to expanding model complexity or introducing fine-tuning architectures, Ph
 - **Model Selection Criterion**: Configuration selected strictly on Train OOF: $\arg\max_{(C, w)} F_1(\text{Train OOF})$, with Train OOF ROC-AUC as tie-breaker.
 - **Development Evaluation**: Frozen $(C^*, w^*, \tau^*)$ refitted on full Train ($N=163$) and evaluated in a single pass on held-out Development ($N=56$).
 
-###### Regression Head Tuning (`Ridge`, `ElasticNet`, `Linear SVR`, `RBF SVR`)
+##### Regression Head Tuning (`Ridge`, `ElasticNet`, `Linear SVR`, `RBF SVR`)
 - **Target**: Continuous severity score `PHQ_Score` ($\in [0, 24]$). Unclipped floating-point predictions.
 - **Model A (Ridge Regression)**: Regularization grid $\alpha \in [10^{-4}, 10^{-3}, 10^{-2}, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0, 50.0, 100.0, 500.0, 1000.0]$ (13 points).
 - **Model B (ElasticNet Regression)**: Joint $L_1/L_2$ regularization grid over $\alpha \in [0.001, 0.01, 0.05, 0.1, 0.5, 1.0, 5.0, 10.0]$ and $l_1 \in [0.1, 0.3, 0.5, 0.7, 0.9]$ (40 points).
@@ -1268,12 +1270,12 @@ Prior to expanding model complexity or introducing fine-tuning architectures, Ph
 - **Selection Criterion**: Optimal parameters selected strictly on Train 5-fold CV: $\arg\max_{\text{params}} \text{CCC}(\text{Train CV})$.
 - **Development Evaluation**: Refitted with optimal hyperparameters on full Train ($N=163$) and evaluated on Development ($N=56$).
 
-###### Statistical Uncertainty & Bootstrap Protocol
+##### Statistical Uncertainty & Bootstrap Protocol
 To assess the epistemic variance inherent in small validation cohorts ($N_{\text{Dev}}=56$), non-parametric participant-level bootstrap confidence intervals (95% CI, $B=1,000$ resamples) were computed for primary metrics ($F_1$, Balanced Accuracy, ROC-AUC, CCC, RMSE).
 
 #### 3. Finalized Phase 17B.1 Benchmark Results
 
-###### Binary Classification (`PHQ_Binary`, Development Split $N=56$, Positive Prevalence $21.4\%$)
+##### Binary Classification (`PHQ_Binary`, Development Split $N=56$, Positive Prevalence $21.4\%$)
 *Model*: `LinearSVC` with in-fold `StandardScaler()`. Calibrated threshold $\tau^*$ derived strictly on Train OOF.
 
 | Representation | Dim | Optimal Hyperparameters | Calibrated $\tau^*$ | Train OOF $F_1$ | Train OOF BalAcc | Train OOF AUC | Dev $F_1$ [95% CI] | Dev BalAcc [95% CI] | Dev ROC-AUC [95% CI] | Dev PR-AUC | Dev Precision | Dev Recall | Dev Accuracy | Dev Confusion (TN/FP/FN/TP) |
@@ -1628,7 +1630,7 @@ Following execution, Phase 18A underwent an independent forensic audit (`outputs
 - **Discrepancy 1 (Reference Row Confusion Matrix)**: The table originally transcribed `37/5/4/10` for Phase 17A `char_tfidf`. Forensic audit proved the actual confusion matrix was `29/15/4/8` ($TN=29, FP=15, FN=4, TP=8$, accuracy $37/56 = 0.6607$). Corrected in all records.
 - **Discrepancy 2 (Matched Cohort Reporting)**: Added explicit matched-cohort whole-interview baselines ($N=54$: LinearSVC $F_1 = 0.4091$, Ridge $\text{CCC} = 0.3371$) alongside the full-cohort values ($N=56$).
 - **Discrepancy 3 (Trimmed Mean Degeneracy)**: Formally documented that 10% trimmed mean on segments with $<10$ chunks evaluates to standard mean ($k_{\text{trim}} = 0$).
-- **Discrepancy 4 (Paired Bootstrap Differences)**: Documented paired bootstrap difference distributions to reflect statistical uncertainty honestly.
+- **Discrepancy 4 (Paired Bootstrap Differences)**: Documented paired bootstrap difference distributions to reflect statistical uncertainty rigorously.
 
 #### 10. Deliverables & Verification Evidence
 - **Benchmark Code** (`ml-training/code/text_segments_v1/`):
@@ -1791,35 +1793,35 @@ Phase 18B adhered strictly to the established leakage-free benchmarking protocol
 | :--- | :---: | :---: | :---: | :---:| :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | `whole__mean_std` | Whole | Mean+Std | Ridge | 1,536 | 56 | $\alpha=0.0001$ | 0.4055 | **0.4048** | $[0.1704, 0.5841]$ | 5.3423 | +0.1099 | 0.4307 |
 | `middle__mean` | Middle | Mean | Ridge | 768 | 56 | $\alpha=100.0$ | 0.3702 | **0.4022** | $[0.1834, 0.5818]$ | **5.1890** | **+0.1602** | **0.4685** |
-| `middle__trimmed` | Middle | Trimmed | 768 | 56 | $\alpha=100.0$ | 0.3702 | **0.4022** | $[0.1834, 0.5818]$ | **5.1890** | **+0.1602** | **0.4685** |
+| `middle__trimmed` | Middle | Trimmed | Ridge | 768 | 56 | $\alpha=100.0$ | 0.3702 | **0.4022** | $[0.1834, 0.5818]$ | **5.1890** | **+0.1602** | **0.4685** |
 | `whole_matched__mean_std`| Whole | Mean+Std | Ridge | 1,536 | 54 | $\alpha=0.0001$ | 0.4055 | **0.3940** | $[0.1554, 0.5752]$ | 5.3601 | +0.1026 | 0.4211 |
 | `middle__mean` | Middle | Mean | RBF SVR | 768 | 56 | $C=50, \gamma=0.001, \epsilon=0.01$ | 0.3583 | **0.3861** | $[0.1054, 0.5762]$ | **5.1293** | **+0.1795** | 0.4590 |
-| `whole_matched__median` | Whole | Median | 768 | 54 | $\alpha=10.0$ | 0.4190 | 0.3821 | $[0.1691, 0.5482]$ | 6.4293 | -0.2912 | 0.3903 |
-| `whole__median` | Whole | Median | 768 | 56 | $\alpha=10.0$ | 0.4206 | 0.3681 | $[0.1572, 0.5364]$ | 6.6938 | -0.3974 | 0.3766 |
+| `whole_matched__median` | Whole | Median | Ridge | 768 | 54 | $\alpha=10.0$ | 0.4190 | 0.3821 | $[0.1691, 0.5482]$ | 6.4293 | -0.2912 | 0.3903 |
+| `whole__median` | Whole | Median | Ridge | 768 | 56 | $\alpha=10.0$ | 0.4206 | 0.3681 | $[0.1572, 0.5364]$ | 6.6938 | -0.3974 | 0.3766 |
 | `whole__mean` | Whole | Mean | RBF SVR | 768 | 56 | $C=50, \gamma=0.001, \epsilon=0.01$ | 0.3027 | 0.3629 | $[0.1162, 0.5534]$ | 5.2100 | +0.1534 | 0.4288 |
 | `middle__mean_std` | Middle | Mean+Std | Ridge | 1,536 | 56 | $\alpha=0.0001$ | 0.3792 | 0.3625 | $[0.1264, 0.5428]$ | 5.5156 | +0.0512 | 0.3993 |
-| `whole_matched__trimmed` | Whole | Trimmed | 768 | 54 | $\alpha=50.0$ | 0.3727 | 0.3569 | $[0.1341, 0.5401]$ | 6.1324 | -0.1747 | 0.3632 |
-| `whole__trimmed` | Whole | Trimmed | 768 | 56 | $\alpha=50.0$ | 0.3776 | 0.3561 | $[0.1352, 0.5388]$ | 6.2529 | -0.2194 | 0.3613 |
+| `whole_matched__trimmed` | Whole | Trimmed | Ridge | 768 | 54 | $\alpha=50.0$ | 0.3727 | 0.3569 | $[0.1341, 0.5401]$ | 6.1324 | -0.1747 | 0.3632 |
+| `whole__trimmed` | Whole | Trimmed | Ridge | 768 | 56 | $\alpha=50.0$ | 0.3776 | 0.3561 | $[0.1352, 0.5388]$ | 6.2529 | -0.2194 | 0.3613 |
 | `whole__mean` | Whole | Mean | Ridge | 768 | 56 | $\alpha=10.0$ | 0.3551 | 0.3475 | $[0.1242, 0.5284]$ | 6.2956 | -0.2361 | 0.3528 |
-| `whole_matched__mean` | Whole | Mean | 768 | 54 | $\alpha=10.0$ | 0.3533 | 0.3462 | $[0.1201, 0.5276]$ | 6.2014 | -0.2013 | 0.3523 |
-| `middle__median` | Middle | Median | 768 | 56 | $\alpha=10.0$ | 0.3592 | 0.3459 | $[0.1204, 0.5289]$ | 6.0529 | -0.1427 | 0.3702 |
-| `concat__mean_std` | Concat | Mean+Std | 4,608 | 54 | $\alpha=0.0001$ | 0.4095 | 0.3176 | $[0.0578, 0.5132]$ | 5.4611 | +0.0684 | 0.3590 |
-| `concat__mean` | Concat | Mean | 2,304 | 54 | $C=50, \gamma=\text{scale}, \epsilon=0.01$ | 0.2466 | 0.2817 | $[0.1048, 0.4208]$ | 5.0706 | +0.1969 | 0.4746 |
+| `whole_matched__mean` | Whole | Mean | Ridge | 768 | 54 | $\alpha=10.0$ | 0.3533 | 0.3462 | $[0.1201, 0.5276]$ | 6.2014 | -0.2013 | 0.3523 |
+| `middle__median` | Middle | Median | Ridge | 768 | 56 | $\alpha=10.0$ | 0.3592 | 0.3459 | $[0.1204, 0.5289]$ | 6.0529 | -0.1427 | 0.3702 |
+| `concat__mean_std` | Concat | Mean+Std | Ridge | 4,608 | 54 | $\alpha=0.0001$ | 0.4095 | 0.3176 | $[0.0578, 0.5132]$ | 5.4611 | +0.0684 | 0.3590 |
+| `concat__mean` | Concat | Mean | RBF SVR | 2,304 | 54 | $C=50, \gamma=\text{scale}, \epsilon=0.01$ | 0.2466 | 0.2817 | $[0.1048, 0.4208]$ | 5.0706 | +0.1969 | 0.4746 |
 | `whole__mean_std` | Whole | Mean+Std | RBF SVR | 1,536 | 56 | $C=50, \gamma=\text{scale}, \epsilon=0.01$ | 0.2032 | 0.2714 | $[0.1078, 0.3984]$ | 5.0654 | +0.1998 | 0.4773 |
-| `concat__mean` | Concat | Mean | 2,304 | 54 | $\alpha=50.0$ | 0.3101 | 0.2544 | $[0.0189, 0.4572]$ | 6.4753 | -0.3097 | 0.2701 |
-| `concat__trimmed` | Concat | Trimmed | 2,304 | 54 | $\alpha=50.0$ | 0.3101 | 0.2544 | $[0.0189, 0.4572]$ | 6.4753 | -0.3097 | 0.2701 |
-| `concat__median` | Concat | Median | 2,304 | 54 | $\alpha=50.0$ | 0.2831 | 0.2452 | $[0.0098, 0.4481]$ | 6.3897 | -0.2753 | 0.2671 |
-| `concat__mean_std` | Concat | Mean+Std | 4,608 | 54 | $C=50, \gamma=\text{auto}, \epsilon=0.01$ | 0.1629 | 0.1812 | $[0.0248, 0.3104]$ | 5.3233 | +0.1148 | 0.3440 |
-| `early__mean_std` | Early | Mean+Std | 1,536 | 56 | $\alpha=0.0001$ | 0.1643 | 0.1752 | $[-0.0882, 0.3988]$ | 5.8252 | -0.0583 | 0.2145 |
-| `late__mean` | Late | Mean | 768 | 54 | $C=50, \gamma=0.001, \epsilon=0.01$ | 0.2208 | 0.1668 | $[-0.0664, 0.3772]$ | 5.9124 | -0.0919 | 0.1972 |
-| `late__median` | Late | Median | 768 | 54 | $\alpha=500.0$ | 0.1583 | 0.1087 | $[-0.1472, 0.3391]$ | 6.6640 | -0.3872 | 0.1157 |
-| `late__mean` | Late | Mean | 768 | 54 | $\alpha=500.0$ | 0.1593 | 0.1066 | $[-0.1498, 0.3382]$ | 6.6322 | -0.3740 | 0.1136 |
-| `late__trimmed` | Late | Trimmed | 768 | 54 | $\alpha=500.0$ | 0.1593 | 0.1066 | $[-0.1498, 0.3382]$ | 6.6322 | -0.3740 | 0.1136 |
-| `late__mean_std` | Late | Mean+Std | 1,536 | 54 | $\alpha=1000.0$ | 0.0877 | 0.0294 | $[-0.2112, 0.2584]$ | 6.6689 | -0.3892 | 0.0321 |
-| `early__mean` | Early | Mean | 768 | 56 | $C=50, \gamma=0.001, \epsilon=0.01$ | -0.0027 | -0.0091 | $[-0.1382, 0.1241]$ | 5.9520 | -0.1049 | -0.0162 |
-| `early__mean` | Early | Mean | 768 | 56 | $\alpha=500.0$ | -0.0055 | -0.1087 | $[-0.3371, 0.1238]$ | 8.1865 | -1.0902 | -0.1090 |
-| `early__trimmed` | Early | Trimmed | 768 | 56 | $\alpha=500.0$ | -0.0055 | -0.1087 | $[-0.3371, 0.1238]$ | 8.1865 | -1.0902 | -0.1090 |
-| `early__median` | Early | Median | 768 | 56 | $\alpha=500.0$ | -0.0224 | -0.1843 | $[-0.3952, 0.0541]$ | 7.7409 | -0.8688 | -0.1920 |
+| `concat__mean` | Concat | Mean | Ridge | 2,304 | 54 | $\alpha=50.0$ | 0.3101 | 0.2544 | $[0.0189, 0.4572]$ | 6.4753 | -0.3097 | 0.2701 |
+| `concat__trimmed` | Concat | Trimmed | Ridge | 2,304 | 54 | $\alpha=50.0$ | 0.3101 | 0.2544 | $[0.0189, 0.4572]$ | 6.4753 | -0.3097 | 0.2701 |
+| `concat__median` | Concat | Median | Ridge | 2,304 | 54 | $\alpha=50.0$ | 0.2831 | 0.2452 | $[0.0098, 0.4481]$ | 6.3897 | -0.2753 | 0.2671 |
+| `concat__mean_std` | Concat | Mean+Std | RBF SVR | 4,608 | 54 | $C=50, \gamma=\text{auto}, \epsilon=0.01$ | 0.1629 | 0.1812 | $[0.0248, 0.3104]$ | 5.3233 | +0.1148 | 0.3440 |
+| `early__mean_std` | Early | Mean+Std | Ridge | 1,536 | 56 | $\alpha=0.0001$ | 0.1643 | 0.1752 | $[-0.0882, 0.3988]$ | 5.8252 | -0.0583 | 0.2145 |
+| `late__mean` | Late | Mean | RBF SVR | 768 | 54 | $C=50, \gamma=0.001, \epsilon=0.01$ | 0.2208 | 0.1668 | $[-0.0664, 0.3772]$ | 5.9124 | -0.0919 | 0.1972 |
+| `late__median` | Late | Median | Ridge | 768 | 54 | $\alpha=500.0$ | 0.1583 | 0.1087 | $[-0.1472, 0.3391]$ | 6.6640 | -0.3872 | 0.1157 |
+| `late__mean` | Late | Mean | Ridge | 768 | 54 | $\alpha=500.0$ | 0.1593 | 0.1066 | $[-0.1498, 0.3382]$ | 6.6322 | -0.3740 | 0.1136 |
+| `late__trimmed` | Late | Trimmed | Ridge | 768 | 54 | $\alpha=500.0$ | 0.1593 | 0.1066 | $[-0.1498, 0.3382]$ | 6.6322 | -0.3740 | 0.1136 |
+| `late__mean_std` | Late | Mean+Std | Ridge | 1,536 | 54 | $\alpha=1000.0$ | 0.0877 | 0.0294 | $[-0.2112, 0.2584]$ | 6.6689 | -0.3892 | 0.0321 |
+| `early__mean` | Early | Mean | RBF SVR | 768 | 56 | $C=50, \gamma=0.001, \epsilon=0.01$ | -0.0027 | -0.0091 | $[-0.1382, 0.1241]$ | 5.9520 | -0.1049 | -0.0162 |
+| `early__mean` | Early | Mean | Ridge | 768 | 56 | $\alpha=500.0$ | -0.0055 | -0.1087 | $[-0.3371, 0.1238]$ | 8.1865 | -1.0902 | -0.1090 |
+| `early__trimmed` | Early | Trimmed | Ridge | 768 | 56 | $\alpha=500.0$ | -0.0055 | -0.1087 | $[-0.3371, 0.1238]$ | 8.1865 | -1.0902 | -0.1090 |
+| `early__median` | Early | Median | Ridge | 768 | 56 | $\alpha=500.0$ | -0.0224 | -0.1843 | $[-0.3952, 0.0541]$ | 7.7409 | -0.8688 | -0.1920 |
 
 ---
 
@@ -2193,6 +2195,15 @@ The empirical and forensic findings of Phase 18C establish unambiguous guidance 
 
 ---
 
+> ### Phase Sequencing & Deployment Re-Prioritization Note (Phase 18C → Phase 21)
+> Following Phase 18C, **Phases 19 and 20** (originally slated for preliminary fusion and additional exploratory modeling on precomputed E-DAIC CSVs) were **intentionally deferred and re-sequenced** to prioritize real-world `ml-engine/` deployment dependencies:
+> 1. **Phase 21 (Roadmap Phase B)**: Live raw-audio MFCC and eGeMAPS parity against precomputed E-DAIC OpenSMILE 2.3.0 CSVs (`raw_audio_parity_v1/`).
+> 2. **Phase 22 (Roadmap Phase C)**: Participant-only offline ASR evaluation (`Systran/faster-whisper-small.en`) and downstream DistilBERT representation drift (`asr_eval_v1/`).
+> 3. **Phase 23 (Roadmap Phases D & E)**: Unimodal freeze and audio–text multimodal fusion across both Reference and ASR conditions (`multimodal_fusion_v1/`).
+>
+> Canonical identifiers **Phase 21**, **Phase 22**, and **Phase 23** are preserved verbatim across all sections, test suites (`test_raw_audio_parity_phase21.py`, `test_asr_eval_phase22.py`, `test_multimodal_fusion_phase23.py`), and forensic audit reports to maintain 1:1 traceability.
+
+---
 
 ## 23. Phase 21: Raw-Audio Feature Parity, Licensing Audit & Acoustic Modality Comparison
 
@@ -2380,7 +2391,7 @@ All 56 Dev ASR transcripts (`dev_asr_transcripts.csv`) were encoded through the 
 
 #### B. Regression Drift (`PHQ_Score`, `Ridge`, Unclipped)
 
-| Representation | Source | $N$ | Lin's CCC | RMSE | MAE | $R^2$ | Pearson $r$ | Mean $|\hat{y}_{\text{ref}} - \hat{y}_{\text{asr}}|$ |
+| Representation | Source | $N$ | Lin's CCC | RMSE | MAE | $R^2$ | Pearson $r$ | Mean $\lvert\hat{y}_{\text{ref}} - \hat{y}_{\text{asr}}\rvert$ |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
 | **`whole__mean_std`** | Reference | 56 | 0.4048 | 5.3423 | 4.4008 | 0.1099 | 0.4307 | — |
 | **`whole__mean_std`** | ASR (`small.en`) | 56 | **0.5427** | **5.1632** | **3.9288** | **0.1686** | **0.5464** | **2.4207** |
@@ -2412,5 +2423,161 @@ All 56 Dev ASR transcripts (`dev_asr_transcripts.csv`) were encoded through the 
 - **Datasets (`ml-training/dataset/asr_eval_v1/`)**: `dev_asr_transcripts.csv` ($N=56$), `distilbert_asr_chunk_embeddings.npy` `(434, 768)`, and pooled Dev feature matrices (0 Test IDs).
 - **Outputs (`ml-training/outputs/asr_eval_v1/`)**: `audit/preflight_audit.md`, `audit/resource_license_gate.json`, `reports/asr_selection_report.md`, `reports/asr_config.json`, `reports/dev_full_asr_summary.json`, `drift/drift_comparison_table.csv`, `drift/drift_bootstrap_ci.csv`, `drift/drift_report.md`, and paired Dev prediction CSVs.
 - **Unit & Integration Tests (`ml-training/code/tests/test_asr_eval_phase22.py`)**: 6/6 tests passing; full repository suite **`146 passed, 0 failed`** in `22.33 s` (`python -m pytest --import-mode=importlib ml-training/code/tests -v`).
+
+---
+
+
+
+## 25. Phase 23: Unimodal Freeze & Audio–Text Multimodal Fusion (Reference & ASR Conditions)
+
+### 1. Objective, Quarantine & Zero-Leakage Protocol
+Phase 23 (Roadmap Phases D and E) freezes the winning live-extracted Phase 21 acoustic representations and Phase 18B / Phase 22 DistilBERT text representations on canonical seed-42 5-fold cross-validation (`StratifiedKFold` for `PHQ_Binary`, `KFold` for `PHQ_Score`, Train $N=163$) and systematically benchmarks early, late, and compact neural audio–text fusion on both **Development Reference** and **Development Participant-Only ASR** (`Systran/faster-whisper-small.en`) transcripts.
+
+- **Strict Test Split Quarantine**: Official Test participants ($N=56$, `test_split.csv`) were never loaded, fused, tuned, or evaluated; verified programmatically across all generated `.csv`, `.npy`, and `.json` files.
+- **Zero-Leakage Fit Rule**: All blockwise `StandardScaler` transforms, `LinearSVC` / `LogisticRegression` / `Ridge` / `SVR` estimators, Platt probability calibrators, convex blend weights, and decision thresholds ($\tau_{\text{prob}}$, $\tau_{\text{margin}}$) were fit strictly on Train ($N=163$, or $N=157$ complete-segment cohort for `concat__mean`) or Train 5-fold OOF predictions, then frozen for Dev Reference and Dev ASR evaluation.
+- **Cohort Alignment (`concat__mean`)**: Missing-segment participants were never silently imputed; inner-joins by `Participant_ID` yielded $N=157$ Train (missing `[357, 385, 601, 654, 673, 692]`), $N=54$ Dev Ref (missing `[300, 473]`), $N=54$ Dev ASR (missing `[473, 670]`), and $N=53$ matched Dev Ref $\cap$ ASR (missing `[300, 473, 670]`).
+
+---
+
+### 2. Frozen Unimodal Baselines (Stage 2, Canonical Seed-42 5-Fold CV)
+
+#### A. Binary Classification (`PHQ_Binary` $\ge 10$, Platt-Calibrated $\tau_{\text{prob}}$)
+| Unimodal Model | $N_{\text{Train}}$ | Train OOF $F_1$ | Train OOF AUC | $\tau_{\text{prob}}$ | Dev Ref $F_1$ | Dev Ref AUC (Prob) | Dev ASR $F_1$ | Dev ASR AUC (Prob) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`audio_combined_124`** (LinearSVC) | 163 | 0.3793 | 0.4856 | 0.2116 | 0.3793 | 0.6231 | — | — |
+| **`audio_mfcc_78`** (LinearSVC) | 163 | 0.3867 | 0.5054 | 0.2048 | 0.4000 | 0.6742 | — | — |
+| **`text_whole_median`** (LinearSVC) | 163 | 0.5185 | 0.6920 | 0.2127 | **0.4375** | 0.6420 | 0.1538 | 0.6989 |
+| **`text_concat_mean`** (LinearSVC) | 157 | **0.6053** | **0.7989** | 0.1973 | 0.3846 | **0.6647** | **0.3636** | **0.7242** |
+
+#### B. Continuous Regression (`PHQ_Score`, Unclipped)
+| Unimodal Model | $N_{\text{Train}}$ | Train OOF CCC | Train OOF RMSE | Dev Ref CCC | Dev Ref RMSE | Dev ASR CCC | Dev ASR RMSE |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **`audio_combined_ridge`** | 163 | 0.1722 | 9.5354 | 0.1678 | 8.3396 | — | — |
+| **`audio_egemaps_xgboost`** | 163 | 0.0787 | 6.5217 | 0.0986 | 5.8628 | — | — |
+| **`text_whole_mean_std_ridge`** | 163 | **0.3933** | 5.7312 | **0.4048** | 5.3423 | **0.5427** | **5.1632** |
+| **`text_middle_mean_ridge`** | 163 | 0.3930 | **5.4411** | 0.4022 | **5.1890** | 0.3834 | 5.7831 |
+
+---
+
+### 3. Multimodal Fusion Results (Stage 3)
+
+#### A. Classification Fusion (`audio_combined_124` + Frozen DistilBERT)
+| Model ID | Text Rep | Train OOF $F_1$ | Train OOF AUC | Dev Ref $F_1$ | Dev Ref AUC | Dev ASR $F_1$ | Dev ASR AUC |
+|---|---|---:|---:|---:|---:|---:|---:|
+| **`early_linearsvc__whole_median`** | `whole__median` ($N=163/56$) | **0.5517** | **0.7282** | 0.4516 | 0.6496 | 0.3000 | 0.6686 |
+| **`early_logreg__whole_median`** | `whole__median` ($N=163/56$) | 0.5143 | 0.7209 | 0.4118 | **0.6799** | **0.3810** | **0.7178** |
+| **`late_logreg_meta__whole_median`** | `whole__median` ($N=163/56$) | 0.5333 | 0.7115 | **0.4667** | 0.6629 | 0.2667 | 0.6799 |
+| **`late_convex_blend__concat_mean`** | `concat__mean` ($N=157/54$) | **0.6207** | **0.7957** | **0.4667** | 0.6806 | 0.3478 | **0.7321** |
+| **`early_logreg__concat_mean`** | `concat__mean` ($N=157/54$) | 0.6076 | 0.7927 | 0.4138 | **0.6944** | **0.4800** | 0.7302 |
+
+- **Compact Bottleneck MLP (Not Selected)**: Evaluated on Train OOF (`seed=42`, CPU); achieved Train OOF $F_1 = 0.5510$ (`whole__median`, below `early_linearsvc__whole_median` $0.5517$) and $F_1 = 0.5676$ (`concat__mean`, below `late_convex_blend__concat_mean` $0.6207$), so it was excluded from Dev selection.
+
+#### B. Regression Fusion (`PHQ_Score`, Strictly Unclipped)
+| Model ID | Train OOF CCC | Train OOF RMSE | Dev Ref CCC | Dev Ref RMSE | Dev ASR CCC | Dev ASR RMSE | Spread Ratio (Ref / ASR) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **`early_ridge__audio_combined_124__whole_mean_std`** (`alpha=0.001`) | 0.3972 | 5.6987 | **0.4400** | 5.3084 | **0.5496** | 5.1780 | 0.7478 / 0.9182 |
+| **`late_convex__audio_combined_ridge__text_whole_mean_std_ridge`** (`w=0.1/0.9`) | **0.4011** | 5.6072 | 0.4092 | 5.2194 | 0.5455 | **4.9883** | 0.6619 / 0.8377 |
+| **`late_convex__audio_combined_ridge__text_middle_mean_ridge`** | 0.3987 | **5.3727** | 0.4121 | **5.0260** | 0.3953 | 5.5468 | 0.5625 / 0.6879 |
+| **`early_svr__audio_combined_124__whole_mean_std`** | 0.2263 | 5.6082 | 0.2609 | 5.1022 | 0.0627 | 5.5281 | 0.3069 / 0.1046 |
+
+- **Compact CCC-Loss MLP (Not Selected)**: Evaluated on Train OOF (`seed=42`, CPU); achieved Train OOF CCC $= 0.2020$ (`whole__mean_std`) and $0.1707$ (`middle__mean`), well below classical Ridge/convex fusion ($0.4011$).
+
+---
+
+### 4. Paired Bootstrap Comparison ($\Delta = \text{Fusion} - \text{Best Unimodal}$, $B=1,000$, Seed `42`)
+| Task | Fusion Model | Unimodal Baseline | Condition | $N$ | Point $\Delta$ (Primary) | 95% Bootstrap CI | Point $\Delta$ (Secondary) |
+|---|---|---|---|---:|---:|---:|---:|
+| Class. | `late_convex_blend__concat_mean` | `text_concat_mean` | Dev Ref | 54 | $\Delta F_1 = +0.0821$ | $[-0.0500, +0.2708]$ | $\Delta\text{AUC} = +0.0159$ |
+| Class. | `early_logreg__concat_mean` | `text_concat_mean` | Dev ASR | 54 | $\Delta F_1 = +0.1164$ | $[-0.0417, +0.3218]$ | $\Delta\text{AUC} = +0.0060$ |
+| Class. | `early_logreg__whole_median` | `text_whole_median` | Dev ASR | 56 | $\Delta F_1 = +0.2271$ | $[-0.0572, +0.5202]$ | $\Delta\text{AUC} = +0.0189$ |
+| Regr. | `early_ridge__audio_combined_124__whole_mean_std` | `text_whole_mean_std_ridge` | Dev Ref | 56 | $\Delta\text{CCC} = +0.0352$ | $[-0.0448, +0.1019]$ | $\Delta\text{RMSE} = -0.0339$ |
+| Regr. | `early_ridge__audio_combined_124__whole_mean_std` | `text_whole_mean_std_ridge` | Dev ASR | 56 | $\Delta\text{CCC} = +0.0070$ | $[-0.0637, +0.0749]$ | $\Delta\text{RMSE} = +0.0148$ |
+| Regr. | `early_ridge__audio_combined_124__whole_mean_std` | `audio_combined_ridge` | Dev Ref | 56 | $\Delta\text{CCC} = +0.2722$ | $[-0.0253, +0.5331]$ | $\Delta\text{RMSE} = -3.0312$ |
+
+- **Interpretation**: Multimodal fusion consistently improves point estimates over unimodal text and strongly outperforms unimodal audio ($\Delta\text{CCC} = +0.2722$, $\Delta\text{RMSE} = -3.0312$), while `early_logreg` substantially recovers ASR classification $F_1$ (`0.4800` vs. `0.3636` on `concat__mean`; `0.3810` vs. `0.1538` on `whole__median`). Because Dev $N \le 56$, 95% paired bootstrap CIs against unimodal text span zero.
+
+---
+
+### 5. Deliverables & Automated Test Evidence
+- **Code (`ml-training/code/multimodal_fusion_v1/`)**: `unimodal_freeze.py`, `classification_fusion.py`, `regression_fusion.py`, `generate_reports.py`.
+- **Datasets (`ml-training/dataset/multimodal_fusion_v1/`)**: `canonical_train_folds_163.csv`, `train_labels_163.csv`, `dev_labels_56.csv`, and frozen audio `.npy` matrices (0 Test IDs).
+- **Outputs (`ml-training/outputs/multimodal_fusion_v1/`)**: `audit/preflight_audit.md`, `audit/prerequisites_gate.json`, `unimodal_frozen/`, `classification/`, `regression/`, and `reports/` (`fusion_comparison_table.csv`, `paired_bootstrap_differences.csv`, `phase_23_fusion_selection.md`).
+- **Unit & Integration Tests (`ml-training/code/tests/test_multimodal_fusion_phase23.py`)**: 9/9 tests passing; full repository suite **`155 passed, 0 failed`** in `26.72 s` (`python -m pytest --import-mode=importlib ml-training/code/tests -v`).
+
+---
+
+
+
+## 26. Phase 24: One-Time Final Held-Out Test Evaluation (`Train+Dev` Refit on Official E-DAIC Test Split, Reference & ASR Conditions)
+
+### 1. `Train+Dev` Refit Protocol & Zero-Leakage Governance
+With all unimodal and multimodal model architectures, feature representations, and hyperparameters permanently frozen from Phase 23, Phase 24 executes the **one-time, zero-leakage final evaluation** on the previously quarantined official E-DAIC Test split ($N=56$, IDs 600–718) under both **Test Reference** and **Test ASR** conditions:
+
+- **Zero Post-Hoc Tuning**: All blockwise `StandardScaler` transforms (`sklearn.compose.ColumnTransformer`), `Ridge` / `LogisticRegression` / `LinearSVC` estimators, Platt calibrators, and binary decision thresholds ($\tau^*$) were fit strictly on `Train + Dev` ($N=219$ full cohort; $N=211$ complete-segment `concat__mean` cohort) using seed-42 5-fold `StratifiedKFold` OOF calibration inside `Train + Dev`, with `test_pids_in_training = 0`.
+- **`.joblib` Export & Reload Parity**: Frozen production pipelines (`early_logreg__whole_median.joblib`, `early_logreg__concat_mean.joblib`, `early_ridge__audio_combined_124__whole_mean_std.joblib`, `late_convex__audio_combined_ridge__text_whole_mean_std_ridge.joblib`) and `manifest.json` (with SHA-256 checksums) were exported to `ml-training/outputs/multimodal_final_test_v1/models/`, achieving `< 1e-7` reload parity on Test predictions.
+
+---
+
+### 2. Official Test Feature Extraction & Participant-Only ASR Quality
+- **Raw Audio Extraction (`extract_test_audio.py`)**: Reused `raw_audio_parity_v1/extractors.py` verbatim to extract 124-d `raw_combined_mfcc_egemaps` (`librosa` 78-d MFCC + `openSMILE` 46-d eGeMAPS, `mean_std`, `ddof=1`) for `56/56` Test participants (`0` NaNs/Infs).
+- **Participant-Only ASR (`extract_test_asr.py`)**: Reused `asr_eval_v1/asr_transcriber.py` verbatim (`Systran/faster-whisper-small.en`, CPU `int8`, `vad_filter=True`, `0.0 s` padded participant slicing) across all `N=56` Test participants (`n_empty = 0`, `389` total DistilBERT chunks, peak RSS `924.9 MB`):
+  - **Mean WER**: `0.2857` (median `0.2400`) | **Mean CER**: `0.2177` (median `0.1807`) | **Mean RTF**: `0.1966` (`5,241.45 s` CPU).
+- **Test Cohort Counts (`concat__mean`)**: Excluding $K < 3$ sessions without silent imputation yielded $N=45$ on Test Reference (`11` excluded) and $N=46$ on Test ASR (`10` excluded: eight with $K=2$, two with $K=1$).
+
+---
+
+### 3. Official Test Results (Reference & ASR Conditions)
+
+#### A. Binary Classification (`PHQ_Binary` $\ge 10$)
+| Model ID | Family | Condition | $N$ | $F_1$ | ROC-AUC | PR-AUC | Bal. Acc | Confusion (`TN/FP/FN/TP`) |
+|---|---|---|---:|---:|---:|---:|---:|---|
+| **`unimodal_audio_combined_124`** | Unimodal Audio | `test_audio` | 56 | 0.5079 | 0.6787 | 0.4594 | 0.5860 | `9 / 30 / 1 / 16` |
+| **`unimodal_text_whole_median`** | Unimodal Text | `test_ref` | 56 | 0.5714 | 0.7858 | 0.6005 | 0.6863 | `26 / 13 / 5 / 12` |
+| **`unimodal_text_whole_median`** | Unimodal Text | `test_asr` | 56 | 0.5517 | 0.8190 | 0.6505 | 0.6840 | `35 / 4 / 9 / 8` |
+| **`unimodal_text_concat_mean`** | Unimodal Text | `test_ref` | 45 | 0.4516 | 0.7258 | 0.5614 | 0.5887 | `21 / 10 / 7 / 7` |
+| **`unimodal_text_concat_mean`** | Unimodal Text | `test_asr` | 46 | 0.5882 | 0.7254 | 0.6101 | 0.7009 | `22 / 10 / 4 / 10` |
+| **`early_logreg__whole_median`** *(Primary $K\ge 1$)* | Early Fusion | `test_ref` | 56 | **0.6275** | **0.8009** | 0.6077 | **0.7398** | `21 / 18 / 1 / 16` |
+| **`early_logreg__whole_median`** *(Primary $K\ge 1$)* | Early Fusion | `test_asr` | 56 | **0.6977** | **0.8552** | **0.7097** | **0.8002** | `28 / 11 / 2 / 15` |
+| **`early_logreg__concat_mean`** *(Primary $K\ge 3$)* | Early Fusion | `test_ref` | 45 | **0.6667** | **0.8548** | **0.6604** | **0.7673** | `21 / 10 / 2 / 12` |
+| **`early_logreg__concat_mean`** *(Primary $K\ge 3$)* | Early Fusion | `test_asr` | 46 | **0.6471** | **0.8281** | **0.6864** | **0.7522** | `23 / 9 / 3 / 11` |
+| **`late_convex_blend__concat_mean`** | Late Fusion | `test_ref` | 45 | 0.4516 | 0.7281 | 0.5687 | 0.5887 | `21 / 10 / 7 / 7` |
+| **`late_convex_blend__concat_mean`** | Late Fusion | `test_asr` | 46 | 0.5714 | 0.7388 | 0.6247 | 0.6853 | `21 / 11 / 4 / 10` |
+| **`late_logreg_meta__whole_median`** | Late Fusion | `test_ref` | 56 | 0.6154 | 0.7888 | 0.6152 | 0.7247 | `29 / 10 / 5 / 12` |
+| **`late_logreg_meta__whole_median`** | Late Fusion | `test_asr` | 56 | 0.5333 | 0.8190 | 0.6517 | 0.6712 | `34 / 5 / 9 / 8` |
+
+#### B. Continuous Regression (`PHQ_Score`, Unclipped Primary & `[0.0, 24.0]` Display-Clamped RMSE)
+| Model ID | Family | Condition | $N$ | Lin's CCC | RMSE | RMSE `[0,24]` | MAE | $R^2$ | Pearson $r$ | Spread Ratio |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`unimodal_audio_combined_ridge`** | Unimodal Audio | `test_audio` | 56 | 0.0724 | 7.7575 | 7.6972 | 6.3379 | -0.4806 | 0.0749 | 0.7709 |
+| **`unimodal_text_whole_mean_std_ridge`** | Unimodal Text | `test_ref` | 56 | 0.5085 | 5.9276 | 5.8179 | 4.8169 | +0.1355 | 0.5141 | 0.8697 |
+| **`unimodal_text_whole_mean_std_ridge`** | Unimodal Text | `test_asr` | 56 | 0.4427 | 6.6371 | 6.5768 | 5.3339 | -0.0838 | 0.4431 | 0.9714 |
+| **`early_ridge__audio_combined_124__whole_mean_std`** *(Primary)* | Early Fusion | `test_ref` | 56 | **0.5330** | **5.6255** | **5.5508** | **4.5270** | **+0.2214** | **0.5443** | 0.8164 |
+| **`early_ridge__audio_combined_124__whole_mean_std`** *(Primary)* | Early Fusion | `test_asr` | 56 | **0.4495** | 6.5527 | 6.4300 | 5.1701 | -0.0564 | **0.4502** | 0.9579 |
+| **`late_convex__audio_combined_ridge__text_whole_mean_std_ridge`** *(Fallback)* | Late Fusion | `test_ref` | 56 | 0.4986 | 5.7763 | 5.7126 | 4.6590 | +0.1791 | 0.5119 | 0.7973 |
+| **`late_convex__audio_combined_ridge__text_whole_mean_std_ridge`** *(Fallback)* | Late Fusion | `test_asr` | 56 | 0.4395 | **6.3843** | **6.3478** | **5.0610** | -0.0028 | 0.4429 | 0.8877 |
+
+---
+
+### 4. Paired Bootstrap Comparisons & Dev-to-Test Generalization ($B=1,000$, Seed `42`)
+| Task | Fusion Model | Unimodal Baseline | Condition | $N$ | Point $\Delta$ (Primary) | 95% Bootstrap CI | Zero Excluded? |
+|---|---|---|---|---:|---:|---:|:---:|
+| Class. | `early_logreg__whole_median` | `unimodal_text_whole_median` | `test_ref` | 56 | $\Delta F_1 = +0.0560$ | $[-0.0667, +0.1942]$ | NO |
+| Class. | `early_logreg__whole_median` | `unimodal_text_whole_median` | `test_asr` | 56 | $\Delta F_1 = +0.1460$ | $[-0.0743, +0.3755]$ | NO |
+| Class. | `early_logreg__concat_mean` | `unimodal_text_concat_mean` | `test_ref` | 45 | $\Delta F_1 = +0.2151$ | $[+0.0333, +0.4155]$ | **YES** |
+| Class. | `early_logreg__concat_mean` | `unimodal_text_concat_mean` | `test_asr` | 46 | $\Delta\text{AUC} = +0.1027$ | $[+0.0156, +0.2056]$ | **YES** |
+| Class. | `early_logreg__whole_median` | `unimodal_audio_combined_124` | `test_ref` | 56 | $\Delta F_1 = +0.1195$ | $[+0.0101, +0.2364]$ | **YES** |
+| Regr. | `early_ridge__audio_combined_124__whole_mean_std` | `unimodal_text_whole_mean_std_ridge` | `test_ref` | 56 | $\Delta\text{CCC} = +0.0246$ | $[-0.0226, +0.0706]$ | NO |
+| Regr. | `early_ridge__audio_combined_124__whole_mean_std` | `unimodal_audio_combined_ridge` | `test_ref` | 56 | $\Delta\text{CCC} = +0.4607$ | $[+0.1490, +0.7483]$ | **YES** |
+| Regr. | `late_convex__audio_combined_ridge__text_whole_mean_std_ridge` | `unimodal_text_whole_mean_std_ridge` | `test_asr` | 56 | $\Delta\text{RMSE} = -0.2528$ | $[-0.4265, -0.0811]$ | **YES** |
+
+- **Dev-to-Test Generalization**: Scaling the training cohort from `N=163` (Train) to `N=219` (`Train+Dev`) substantially boosted held-out classification performance (`early_logreg__whole_median`: Dev ASR $F_1 = 0.3810 \to$ Test ASR $F_1 = 0.6977$, ROC-AUC $0.7178 \to 0.8552$; `early_logreg__concat_mean`: Dev Ref ROC-AUC $0.6944 \to$ Test Ref $0.8548$) and lifted primary regression on Reference transcripts (`early_ridge`: Dev Ref CCC $0.4400 \to$ Test Ref CCC $0.5330$), while maintaining strong ASR resilience (Test ASR CCC $= 0.4495$, fallback `late_convex` Test ASR RMSE $= 6.3843$).
+
+---
+
+### 5. Deliverables, Deployed Visualizations & Priority 4 Traceability
+- **Code (`ml-training/code/multimodal_final_test_v1/`)**: `extract_test_audio.py`, `extract_test_asr.py`, `run_final_test_evaluation.py`, `generate_deployed_visuals.py`, `update_index_deployed_tab.py`.
+- **Models & Outputs (`ml-training/outputs/multimodal_final_test_v1/`)**: Frozen `.joblib` bundles + `manifest.json` (`< 1e-7` reload parity), `reports/classification_test_metrics.csv`, `reports/regression_test_metrics.csv`, `reports/paired_bootstrap_test_deltas.csv`, and `predictions/`.
+- **Tracked Deployed Visuals (`ml-training/visualizations/deployed/`)**: 7 publication-grade PNGs (`deployed_classification_test_comparison.png`, `deployed_classification_roc_pr_curves.png`, `deployed_classification_confusion_matrices.png`, `deployed_regression_test_comparison.png`, `deployed_regression_actual_vs_predicted.png`, `deployed_regression_residuals.png`, `deployed_dev_vs_test_generalization.png`), integrated into the **"Deployed Models"** tab of `ml-training/index.html`.
+- **Unit & Integrity Tests (`ml-training/code/tests/test_multimodal_final_test_phase24.py`)**: 5/5 tests passing (zero Test-in-Train+Dev leakage, `< 1e-6` metric reproduction, `< 1e-7` `.joblib` reload parity).
 
 ---

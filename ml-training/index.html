@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BimodalPsycheAI — Unified Multimodal Depression Detection Benchmark</title>
+    <title>BimodalPsycheAI &mdash; Unified Multimodal Depression Detection Benchmark (Phases 9&ndash;23)</title>
     <style>
         :root {
             --primary: #1e3d59;
@@ -256,33 +256,291 @@
             color: #38bdf8;
             text-decoration: none;
         }
-    </style>
+    
+        .filter-bar {
+            background: white;
+            border-bottom: 1px solid var(--border);
+            padding: 0.65rem 1rem;
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            position: sticky;
+            top: 0;
+            z-index: 1001;
+            box-shadow: var(--shadow-sm);
+        }
+        .filter-btn {
+            border: 1px solid var(--border);
+            background: #f8fafc;
+            color: var(--text-main);
+            padding: 0.45rem 0.95rem;
+            border-radius: 999px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .filter-btn:hover {
+            background: #e2e8f0;
+        }
+        .filter-btn.active {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+        }
+        .figure-box img {
+            cursor: zoom-in;
+            transition: transform 0.15s ease;
+        }
+        .figure-box img:hover {
+            transform: scale(1.01);
+        }
+        .lightbox-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.88);
+            z-index: 2000;
+            justify-content: center;
+            align-items: center;
+            padding: 2rem;
+            cursor: zoom-out;
+        }
+        .lightbox-modal.open {
+            display: flex;
+        }
+        .lightbox-content {
+            max-width: 94vw;
+            max-height: 90vh;
+            text-align: center;
+        }
+        .lightbox-content img {
+            max-width: 100%;
+            max-height: 82vh;
+            border-radius: 8px;
+            box-shadow: var(--shadow-lg);
+            background: white;
+        }
+        .lightbox-caption {
+            color: #e2e8f0;
+            margin-top: 0.75rem;
+            font-size: 0.95rem;
+        }
+</style>
 </head>
 <body>
 
 <header>
     <h1>BimodalPsycheAI: Multimodal Depression Detection Benchmark</h1>
-    <p>Unified Forensic Evaluation & Research Presentation across Voice/Audio and Conversational Text Pipelines on the E-DAIC Benchmark</p>
+    <p>Unified Forensic Evaluation &amp; Deployment Portal across Voice/Audio, Conversational Text, Live ASR, and Multimodal Fusion on the E-DAIC Benchmark</p>
     <div class="quarantine-banner">
-        🔒 Official Test Split (n=56) Quarantined &middot; All Reported Results are Train OOF &amp; Development Split (n=56 / n=54 matched)
+        Official Test Split (n=56) Quarantined &middot; All Reported Results are Train OOF &amp; Development Split (n=56 / n=54 matched)
     </div>
 </header>
 
-<nav class="sticky-nav">
-    <a href="#overview">1. Overview</a>
-    <a href="#key-findings">2. Key Findings</a>
-    <a href="#classification">3. Classification</a>
-    <a href="#regression">4. Regression</a>
-    <a href="#audio-results">5. Voice/Audio</a>
-    <a href="#text-results">6. Text Pipelines</a>
-    <a href="#methodology">7. Methodology</a>
-    <a href="#reproducibility">8. Reproducibility</a>
-</nav>
+<div class="filter-bar" role="navigation" aria-label="Dashboard Section Filter">
+    <button class="filter-btn active" data-filter="all">All</button>
+    <button class="filter-btn" data-filter="overview">Overview</button>
+    <button class="filter-btn" data-filter="audio">Audio</button>
+    <button class="filter-btn" data-filter="text">Text</button>
+    <button class="filter-btn" data-filter="cross-modality">Cross-Modality</button>
+    <button class="filter-btn" data-filter="live-asr">Live Audio &amp; ASR</button>
+    <button class="filter-btn" data-filter="final-fusion">Final Fusion</button>
+    <button class="filter-btn" data-filter="deployed-models">Deployed Models</button>
+</div>
 
 <div class="container">
 
-    <!-- 1. OVERVIEW -->
-    <section id="overview" class="section-block">
+
+    <!-- PHASE 24: DEPLOYED MODELS (ONE-TIME OFFICIAL TEST EVALUATION) -->
+    <section id="deployed-models" data-category="deployed-models" class="section-block">
+        <div class="section-header">
+            <h2>Phase 24: Deployed Models &mdash; One-Time Official Test Evaluation (N=56)</h2>
+            <p>Locked Phase 23 models refitted strictly on <code>Train + Dev</code> (N=219 full / N=211 complete-segment) and evaluated once on Official E-DAIC Test (N=56)</p>
+        </div>
+
+        <div class="callout" style="margin-bottom: 1.5rem; border-left: 4px solid #d62728; background: #fef2f2;">
+            <strong>Clinical Screening-Support Disclaimer &amp; Zero-Leakage Governance:</strong>
+            These deployed models provide probabilistic depressive-symptom screening support (PHQ-8 severity estimation &amp; PHQ_Binary &ge; 10 risk flagging) and are <em>not</em> standalone diagnostic instruments.
+            All scalers, Platt calibrators, and decision thresholds (&tau;*) were calibrated strictly via 5-fold OOF inside <code>Train + Dev</code> with <code>test_pids_in_training = 0</code> and <code>&lt; 1e-7</code> <code>.joblib</code> reload parity.
+        </div>
+
+        <div class="kpi-grid" style="margin-bottom: 1.5rem;">
+            <div class="kpi-card">
+                <div class="kpi-label">Test ASR Quality (small.en)</div>
+                <div class="kpi-value">0.2857 WER</div>
+                <div class="kpi-sub">CER 0.2177 &middot; RTF 0.1966 &middot; 0 empty</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Primary Cls (Whole Med, N=56)</div>
+                <div class="kpi-value">0.6977 F1</div>
+                <div class="kpi-sub">Test ASR (AUC 0.8552) &middot; Test Ref 0.6275 F1 (AUC 0.8009)</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Long-Session Cls (Concat, K&ge;3)</div>
+                <div class="kpi-value">0.6667 F1</div>
+                <div class="kpi-sub">Test Ref N=45 (AUC 0.8548) &middot; Test ASR N=46 0.6471 F1</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Primary Reg (Early Ridge, N=56)</div>
+                <div class="kpi-value">0.5330 CCC</div>
+                <div class="kpi-sub">Test Ref (RMSE 5.6255) &middot; Test ASR 0.4495 CCC (RMSE 6.5527)</div>
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 1.5rem;">
+            <h3>Official Test Classification Results (PHQ_Binary &ge; 10)</h3>
+            <div style="overflow-x: auto;">
+                <table class="benchmark-table">
+                    <thead>
+                        <tr>
+                            <th>Model ID</th><th>Family</th><th>Condition</th><th>N</th>
+                            <th>F1</th><th>ROC-AUC</th><th>PR-AUC</th><th>Bal. Acc</th><th>TN/FP/FN/TP</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td><code>unimodal_audio_combined_124</code></td><td>unimodal_audio</td><td><code>test_audio</code></td><td>56</td><td><strong>0.5079</strong></td><td>0.6787</td><td>0.4594</td><td>0.5860</td><td>9/30/1/16</td></tr><tr><td><code>unimodal_text_whole_median</code></td><td>unimodal_text</td><td><code>test_ref</code></td><td>56</td><td><strong>0.5714</strong></td><td>0.7858</td><td>0.6005</td><td>0.6863</td><td>26/13/5/12</td></tr><tr><td><code>unimodal_text_whole_median</code></td><td>unimodal_text</td><td><code>test_asr</code></td><td>56</td><td><strong>0.5517</strong></td><td>0.8190</td><td>0.6505</td><td>0.6840</td><td>35/4/9/8</td></tr><tr><td><code>unimodal_text_concat_mean</code></td><td>unimodal_text</td><td><code>test_ref</code></td><td>45</td><td><strong>0.4516</strong></td><td>0.7258</td><td>0.5614</td><td>0.5887</td><td>21/10/7/7</td></tr><tr><td><code>unimodal_text_concat_mean</code></td><td>unimodal_text</td><td><code>test_asr</code></td><td>46</td><td><strong>0.5882</strong></td><td>0.7254</td><td>0.6101</td><td>0.7009</td><td>22/10/4/10</td></tr><tr><td><code>early_logreg__whole_median</code></td><td>early_fusion</td><td><code>test_ref</code></td><td>56</td><td><strong>0.6275</strong></td><td>0.8009</td><td>0.6077</td><td>0.7398</td><td>21/18/1/16</td></tr><tr><td><code>early_logreg__whole_median</code></td><td>early_fusion</td><td><code>test_asr</code></td><td>56</td><td><strong>0.6977</strong></td><td>0.8552</td><td>0.7097</td><td>0.8002</td><td>28/11/2/15</td></tr><tr><td><code>early_logreg__concat_mean</code></td><td>early_fusion</td><td><code>test_ref</code></td><td>45</td><td><strong>0.6667</strong></td><td>0.8548</td><td>0.6604</td><td>0.7673</td><td>21/10/2/12</td></tr><tr><td><code>early_logreg__concat_mean</code></td><td>early_fusion</td><td><code>test_asr</code></td><td>46</td><td><strong>0.6471</strong></td><td>0.8281</td><td>0.6864</td><td>0.7522</td><td>23/9/3/11</td></tr><tr><td><code>late_convex_blend__concat_mean</code></td><td>late_fusion</td><td><code>test_ref</code></td><td>45</td><td><strong>0.4516</strong></td><td>0.7281</td><td>0.5687</td><td>0.5887</td><td>21/10/7/7</td></tr><tr><td><code>late_convex_blend__concat_mean</code></td><td>late_fusion</td><td><code>test_asr</code></td><td>46</td><td><strong>0.5714</strong></td><td>0.7388</td><td>0.6247</td><td>0.6853</td><td>21/11/4/10</td></tr><tr><td><code>late_logreg_meta__whole_median</code></td><td>late_fusion</td><td><code>test_ref</code></td><td>56</td><td><strong>0.6154</strong></td><td>0.7888</td><td>0.6152</td><td>0.7247</td><td>29/10/5/12</td></tr><tr><td><code>late_logreg_meta__whole_median</code></td><td>late_fusion</td><td><code>test_asr</code></td><td>56</td><td><strong>0.5333</strong></td><td>0.8190</td><td>0.6517</td><td>0.6712</td><td>34/5/9/8</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card" style="margin-bottom: 1.5rem;">
+            <h3>Official Test Regression Results (PHQ_Score, Unclipped Primary &amp; [0, 24] Display-Clamped RMSE)</h3>
+            <div style="overflow-x: auto;">
+                <table class="benchmark-table">
+                    <thead>
+                        <tr>
+                            <th>Model ID</th><th>Family</th><th>Condition</th><th>N</th>
+                            <th>Lin's CCC</th><th>RMSE</th><th>RMSE [0,24]</th><th>MAE</th><th>Pearson r</th><th>Spread Ratio</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td><code>unimodal_audio_combined_ridge</code></td><td>unimodal_audio</td><td><code>test_audio</code></td><td>56</td><td><strong>0.0724</strong></td><td>7.7575</td><td>7.6972</td><td>6.3379</td><td>0.0749</td><td>0.7709</td></tr><tr><td><code>unimodal_text_whole_mean_std_ridge</code></td><td>unimodal_text</td><td><code>test_ref</code></td><td>56</td><td><strong>0.5085</strong></td><td>5.9276</td><td>5.8179</td><td>4.8169</td><td>0.5141</td><td>0.8697</td></tr><tr><td><code>unimodal_text_whole_mean_std_ridge</code></td><td>unimodal_text</td><td><code>test_asr</code></td><td>56</td><td><strong>0.4427</strong></td><td>6.6371</td><td>6.5768</td><td>5.3339</td><td>0.4431</td><td>0.9714</td></tr><tr><td><code>early_ridge__audio_combined_124__whole_mean_std</code></td><td>early_fusion</td><td><code>test_ref</code></td><td>56</td><td><strong>0.5330</strong></td><td>5.6255</td><td>5.5508</td><td>4.5270</td><td>0.5443</td><td>0.8164</td></tr><tr><td><code>early_ridge__audio_combined_124__whole_mean_std</code></td><td>early_fusion</td><td><code>test_asr</code></td><td>56</td><td><strong>0.4495</strong></td><td>6.5527</td><td>6.4300</td><td>5.1701</td><td>0.4502</td><td>0.9579</td></tr><tr><td><code>late_convex__audio_combined_ridge__text_whole_mean_std_ridge</code></td><td>late_fusion</td><td><code>test_ref</code></td><td>56</td><td><strong>0.4986</strong></td><td>5.7763</td><td>5.7126</td><td>4.6590</td><td>0.5119</td><td>0.7973</td></tr><tr><td><code>late_convex__audio_combined_ridge__text_whole_mean_std_ridge</code></td><td>late_fusion</td><td><code>test_asr</code></td><td>56</td><td><strong>0.4395</strong></td><td>6.3843</td><td>6.3478</td><td>5.0610</td><td>0.4429</td><td>0.8877</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="grid-2">
+            <div class="figure-box">
+                <img src="visualizations/deployed/deployed_classification_test_comparison.png" alt="Fig 24.1: Official Test Classification (Ref vs. ASR) — Multimodal Fusion vs. Unimodal Baselines." loading="lazy">
+                <div class="figure-caption">Fig 24.1: Official Test Classification (Ref vs. ASR) — Multimodal Fusion vs. Unimodal Baselines.</div>
+            </div>
+            <div class="figure-box">
+                <img src="visualizations/deployed/deployed_classification_roc_pr_curves.png" alt="Fig 24.2: Deployed Classification ROC & Precision-Recall Curves on Official Test (Ref & ASR)." loading="lazy">
+                <div class="figure-caption">Fig 24.2: Deployed Classification ROC & Precision-Recall Curves on Official Test (Ref & ASR).</div>
+            </div>
+            <div class="figure-box">
+                <img src="visualizations/deployed/deployed_classification_confusion_matrices.png" alt="Fig 24.3: Deployed Classification Confusion Matrices (Early LogReg Whole Median N=56 & Concat Mean N=45/46)." loading="lazy">
+                <div class="figure-caption">Fig 24.3: Deployed Classification Confusion Matrices (Early LogReg Whole Median N=56 & Concat Mean N=45/46).</div>
+            </div>
+            <div class="figure-box">
+                <img src="visualizations/deployed/deployed_regression_test_comparison.png" alt="Fig 24.4: Official Test Regression (N=56, Unclipped) — Lin's CCC and RMSE Comparison." loading="lazy">
+                <div class="figure-caption">Fig 24.4: Official Test Regression (N=56, Unclipped) — Lin's CCC and RMSE Comparison.</div>
+            </div>
+            <div class="figure-box">
+                <img src="visualizations/deployed/deployed_regression_actual_vs_predicted.png" alt="Fig 24.5: Actual vs. Predicted PHQ_Score (Unclipped Primary & [0, 24] Clinical Range) on Official Test." loading="lazy">
+                <div class="figure-caption">Fig 24.5: Actual vs. Predicted PHQ_Score (Unclipped Primary & [0, 24] Clinical Range) on Official Test.</div>
+            </div>
+            <div class="figure-box">
+                <img src="visualizations/deployed/deployed_regression_residuals.png" alt="Fig 24.6: Deployed Regression Residual Distribution & Error-by-Severity Diagnostics (Official Test N=56)." loading="lazy">
+                <div class="figure-caption">Fig 24.6: Deployed Regression Residual Distribution & Error-by-Severity Diagnostics (Official Test N=56).</div>
+            </div>
+            <div class="figure-box">
+                <img src="visualizations/deployed/deployed_dev_vs_test_generalization.png" alt="Fig 24.7: Dev (Phase 23) vs. Official Test (Phase 24) Generalization & Paired Bootstrap Deltas (B=1,000)." loading="lazy">
+                <div class="figure-caption">Fig 24.7: Dev (Phase 23) vs. Official Test (Phase 24) Generalization & Paired Bootstrap Deltas (B=1,000).</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- DEPLOYMENT-READY FUSION EXECUTIVE SUMMARY -->
+    <section id="fusion-executive-summary" data-category="overview final-fusion" class="section-block">
+        <div class="section-header">
+            <h2>Deployment-Ready Fusion Executive Summary (Phase 21&ndash;23)</h2>
+            <p>Locked multimodal inference candidates for Priority 4 <code>ml-engine/</code> &mdash; evaluated on Development Reference &amp; Live ASR</p>
+        </div>
+
+        <div class="callout callout-warn">
+            <strong>Clinical Screening-Support Disclaimer:</strong> BimodalPsycheAI is a research &amp; clinical decision-support screening prototype calibrated on the E-DAIC corpus (Dev N=56 / N=54). Outputs (PHQ-8 severity estimate and binary screening flag &ge; 10) are <strong>not</strong> a standalone clinical diagnosis and must be interpreted by qualified clinicians.
+        </div>
+
+        <div class="kpi-grid">
+            <div class="kpi-card accent-green">
+                <div class="kpi-lbl">Primary Regressor (N=56)</div>
+                <div class="kpi-val" style="font-size: 1.25rem;">Early Ridge Fusion</div>
+                <div class="kpi-sub">Dev Ref CCC 0.4400 &middot; Dev ASR CCC 0.5496</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-lbl">Fallback Regressor (N=56)</div>
+                <div class="kpi-val" style="font-size: 1.25rem;">Late Convex (0.10/0.90)</div>
+                <div class="kpi-sub">Dev Ref RMSE 5.22 &middot; Dev ASR RMSE 4.99</div>
+            </div>
+            <div class="kpi-card accent-orange">
+                <div class="kpi-lbl">Primary Classifier (N=56)</div>
+                <div class="kpi-val" style="font-size: 1.25rem;">Early LogReg (Whole)</div>
+                <div class="kpi-sub">Dev Ref AUC 0.6799 &middot; Dev ASR AUC 0.7178</div>
+            </div>
+            <div class="kpi-card accent-purple">
+                <div class="kpi-lbl">3-Seg Classifier (N=54)</div>
+                <div class="kpi-val" style="font-size: 1.25rem;">Early LogReg (Concat)</div>
+                <div class="kpi-sub">Dev ASR F1 0.4800 &middot; Dev ASR AUC 0.7302</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Locked Production Candidates for <code>ml-engine/</code></h3>
+            <table class="benchmark-table">
+                <thead>
+                    <tr>
+                        <th>Role</th>
+                        <th>Model ID</th>
+                        <th>Modalities &amp; Features</th>
+                        <th>Dev Ref (Primary)</th>
+                        <th>Dev ASR (small.en)</th>
+                        <th>Selection Rationale</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><span class="badge badge-verified">Primary Reg</span></td>
+                        <td><code>early_ridge__audio_combined_124__whole_mean_std</code></td>
+                        <td>Raw Audio (124-d) + DistilBERT Whole Mean+Std (1536-d)</td>
+                        <td>CCC = <strong>0.4400</strong>, RMSE = 5.31</td>
+                        <td>CCC = <strong>0.5496</strong>, RMSE = 5.18</td>
+                        <td>Peak Dev Ref &amp; Dev ASR CCC, zero missing segments (N=56/56)</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge badge-text">Fallback Reg</span></td>
+                        <td><code>late_convex__audio_combined_ridge__text_whole_mean_std_ridge</code></td>
+                        <td>0.10 Audio Ridge + 0.90 Text Ridge</td>
+                        <td>CCC = 0.4092, RMSE = <strong>5.22</strong></td>
+                        <td>CCC = 0.5455, RMSE = <strong>4.99</strong></td>
+                        <td>Highest Train OOF CCC (0.4011) &amp; lowest Dev ASR RMSE</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge badge-verified">Primary Cls</span></td>
+                        <td><code>early_logreg__whole_median</code></td>
+                        <td>Raw Audio (124-d) + DistilBERT Whole Median (768-d)</td>
+                        <td>F1 = 0.4118, AUC = <strong>0.6799</strong></td>
+                        <td>F1 = 0.3810, AUC = <strong>0.7178</strong></td>
+                        <td>Full-cohort (N=56/56) ASR-robust discrimination &amp; PR-AUC (0.5189)</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge badge-n54">3-Seg Cls</span></td>
+                        <td><code>early_logreg__concat_mean</code></td>
+                        <td>Raw Audio (124-d) + DistilBERT Concat Mean (2304-d)</td>
+                        <td>F1 = 0.4138, AUC = 0.6944</td>
+                        <td>F1 = <strong>0.4800</strong>, AUC = <strong>0.7302</strong></td>
+                        <td>Highest Dev ASR F1 &amp; ROC-AUC when all 3 segments exist (N=54)</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+    
+<section id="overview" data-category="overview" class="section-block">
         <div class="section-header">
             <h2>1. Project Overview &amp; Research Scope</h2>
             <p>Benchmarking classical machine learning, transfer representations, and lightweight attention on clinical depression screening</p>
@@ -322,9 +580,7 @@
             </div>
         </div>
     </section>
-
-    <!-- 2. KEY FINDINGS -->
-    <section id="key-findings" class="section-block">
+<section id="key-findings" data-category="cross-modality" class="section-block">
         <div class="section-header">
             <h2>2. Key Benchmark Findings</h2>
             <p>Executive research synthesis across modalities, model architectures, and pooling strategies</p>
@@ -384,8 +640,83 @@
         </div>
     </section>
 
-    <!-- 3. CLASSIFICATION BENCHMARK -->
-    <section id="classification" class="section-block">
+    <!-- PHASE 21-22 LIVE PIPELINE READINESS -->
+    <section id="live-pipeline-readiness" data-category="live-asr" class="section-block">
+        <div class="section-header">
+            <h2>Phase 21&ndash;22: Live Pipeline Readiness (Raw Audio &amp; ASR Drift)</h2>
+            <p>Validating end-to-end feature extraction from raw <code>.wav</code> audio and Faster-Whisper CPU transcription</p>
+        </div>
+
+        <div class="card">
+            <p>To eliminate dependency on precomputed E-DAIC OpenSMILE 2.3.0 CSVs and manual transcripts, Phase 21 verified live raw-audio extraction (<code>librosa</code> 78-d MFCC + <code>openSMILE</code> 46-d eGeMAPS = 124-d), and Phase 22 benchmarked Faster-Whisper (<code>tiny.en</code>, <code>base.en</code>, <code>small.en</code>). Selected <strong><code>small.en</code></strong> achieves Mean WER = <strong>0.2148</strong> (Median 0.1751), RTF = 0.1115, Peak RSS = 1128.9 MB, while preserving DistilBERT discrimination (Whole Median ROC-AUC: 0.6591 Ref &rarr; 0.6799 ASR; Whole Mean+Std CCC: 0.4048 Ref &rarr; 0.5427 ASR).</p>
+        </div>
+
+        <div class="grid-2">
+            <div class="figure-box">
+                <img src="visualizations/fusion/phase21_raw_audio_parity_comparison.png" alt="Phase 21 Raw Audio Parity Comparison" loading="lazy">
+                <div class="figure-caption"><strong>Fig 21.1:</strong> Precomputed Phase 9 vs. Live Raw WAV Phase 21 parity across MFCC (78-d), eGeMAPS (46-d), and Combined (124-d) with 95% bootstrap CIs (Dev N=56).</div>
+            </div>
+            <div class="figure-box">
+                <img src="visualizations/fusion/phase22_asr_benchmark_and_drift.png" alt="Phase 22 ASR Benchmark and Drift" loading="lazy">
+                <div class="figure-caption"><strong>Fig 22.1:</strong> Faster-Whisper CPU WER/RTF/RAM trade-off and downstream DistilBERT Reference vs. <code>small.en</code> ASR drift.</div>
+            </div>
+        </div>
+    </section>
+    
+
+    <!-- PHASE 23 FINAL MULTIMODAL FUSION -->
+    <section id="final-fusion" data-category="final-fusion" class="section-block">
+        <div class="section-header">
+            <h2>Phase 23: Final Multimodal Fusion &amp; End-to-End Trajectory</h2>
+            <p>Early fusion, late convex/meta-learning, neural baselines, paired bootstrap CIs, and full project progression</p>
+        </div>
+
+        <div class="grid-2">
+            <div class="figure-box">
+                <img src="visualizations/fusion/phase23_classification_fusion_comparison.png" alt="Phase 23 Classification Fusion Comparison" loading="lazy">
+                <div class="figure-caption"><strong>Fig 23.1:</strong> Classification fusion comparison (Train OOF, Dev Ref, Dev ASR) across Unimodal, Early Fusion, Late Fusion, and Bottleneck MLP (F1, ROC-AUC, PR-AUC).</div>
+            </div>
+            <div class="figure-box">
+                <img src="visualizations/fusion/phase23_classification_roc_pr_curves.png" alt="Phase 23 Classification ROC and PR Curves" loading="lazy">
+                <div class="figure-caption"><strong>Fig 23.2:</strong> Dev Ref &amp; Dev ASR ROC and Precision-Recall curves for locked Early LogReg candidates vs. unimodal baselines.</div>
+            </div>
+        </div>
+
+        <div class="grid-2">
+            <div class="figure-box">
+                <img src="visualizations/fusion/phase23_classification_confusion_matrices.png" alt="Phase 23 Classification Confusion Matrices" loading="lazy">
+                <div class="figure-caption"><strong>Fig 23.3:</strong> Dev Ref &amp; Dev ASR confusion matrices for <code>early_logreg__whole_median</code> (N=56) and <code>early_logreg__concat_mean</code> (N=54).</div>
+            </div>
+            <div class="figure-box">
+                <img src="visualizations/fusion/phase23_regression_fusion_comparison.png" alt="Phase 23 Regression Fusion Comparison" loading="lazy">
+                <div class="figure-caption"><strong>Fig 23.4:</strong> Regression fusion comparison (Train OOF, Dev Ref, Dev ASR) for Lin's CCC &amp; RMSE across classical fusion and CCC-MLP (Train OOF only).</div>
+            </div>
+        </div>
+
+        <div class="grid-2">
+            <div class="figure-box">
+                <img src="visualizations/fusion/phase23_regression_actual_vs_predicted.png" alt="Phase 23 Regression Actual vs Predicted" loading="lazy">
+                <div class="figure-caption"><strong>Fig 23.5:</strong> Actual vs. Predicted PHQ-8 scatter plots for Primary Early Ridge and Fallback Late Convex on Dev Ref &amp; Dev ASR, highlighting [0, 24] clinical bounds.</div>
+            </div>
+            <div class="figure-box">
+                <img src="visualizations/fusion/phase23_regression_residuals.png" alt="Phase 23 Regression Residuals" loading="lazy">
+                <div class="figure-caption"><strong>Fig 23.6:</strong> Residual distributions (<code>y_true - y_pred</code>) and error-by-clinical-severity diagnostics on Dev Ref &amp; Dev ASR.</div>
+            </div>
+        </div>
+
+        <div class="grid-2">
+            <div class="figure-box">
+                <img src="visualizations/fusion/phase23_paired_bootstrap_deltas.png" alt="Phase 23 Paired Bootstrap Deltas" loading="lazy">
+                <div class="figure-caption"><strong>Fig 23.7:</strong> Paired bootstrap differences (&Delta; = Fusion &minus; Best Unimodal, 95% CI, B=1,000) for Classification (F1, AUC) and Regression (CCC, RMSE).</div>
+            </div>
+            <div class="figure-box">
+                <img src="visualizations/fusion/end_to_end_modality_progression.png" alt="End-to-End Modality Progression" loading="lazy">
+                <div class="figure-caption"><strong>Fig 23.8:</strong> End-to-end BimodalPsycheAI trajectory from Classical Audio (Phase 9) through Deep Audio, TF-IDF, MiniLM, DistilBERT, Live Audio/ASR, to Final Fusion (Phase 23).</div>
+            </div>
+        </div>
+    </section>
+    
+<section id="classification" data-category="text" class="section-block">
         <div class="section-header">
             <h2>3. Classification Benchmark (PHQ &ge; 10)</h2>
             <p>Detection of clinical depression risk: precision, recall, balanced accuracy, and ROC-AUC</p>
@@ -602,9 +933,7 @@
             <div class="figure-caption"><strong>Figure 3.5:</strong> Consolidated 4-panel confusion matrices on Development split (n=56, Depressed=12) showing sensitivity vs false positive trade-offs for Char TF-IDF, MiniLM, DistilBERT Whole Median, and Attention Pooling.</div>
         </div>
     </section>
-
-    <!-- 4. REGRESSION BENCHMARK -->
-    <section id="regression" class="section-block">
+<section id="regression" data-category="text" class="section-block">
         <div class="section-header">
             <h2>4. Regression Benchmark (PHQ Severity 0–24)</h2>
             <p>Tracking clinical severity with Lin's Concordance Correlation Coefficient, RMSE, and MAE</p>
@@ -833,9 +1162,7 @@
             </div>
         </div>
     </section>
-
-    <!-- 5. AUDIO RESULTS -->
-    <section id="audio-results" class="section-block">
+<section id="audio-results" data-category="audio" class="section-block">
         <div class="section-header">
             <h2>5. Voice / Audio Modality Deep Dive</h2>
             <p>Analysis of acoustic Low-Level Descriptors, BoAW codebooks, deep CNN embeddings, and temporal sequence models</p>
@@ -873,9 +1200,7 @@
             </div>
         </div>
     </section>
-
-    <!-- 6. TEXT RESULTS -->
-    <section id="text-results" class="section-block">
+<section id="text-results" data-category="text" class="section-block">
         <div class="section-header">
             <h2>6. Conversational Text Modality Deep Dive</h2>
             <p>From sparse n-gram TF-IDF to transformer embeddings, chronological segmentation, and additive attention</p>
@@ -908,9 +1233,7 @@
             </div>
         </div>
     </section>
-
-    <!-- 7. METHODOLOGY & LIMITATIONS -->
-    <section id="methodology" class="section-block">
+<section id="methodology" data-category="overview" class="section-block">
         <div class="section-header">
             <h2>7. Research Methodology &amp; Scientific Limitations</h2>
             <p>Participant-level isolation, cross-validation discipline, and clinical benchmark constraints</p>
@@ -937,9 +1260,7 @@
             </div>
         </div>
     </section>
-
-    <!-- 8. REPRODUCIBILITY -->
-    <section id="reproducibility" class="section-block">
+<section id="reproducibility" data-category="overview" class="section-block">
         <div class="section-header">
             <h2>8. Recommended Models &amp; Reproducibility Guide</h2>
             <p>Preserved benchmark candidates and self-contained reproduction scripts</p>
@@ -988,13 +1309,62 @@ cat ml-training/outputs/visualization_audit/visualization_validation_report.md
             </pre>
         </div>
     </section>
-
 </div>
 
 <footer>
-    <p><strong>BimodalPsycheAI Benchmark Suite</strong> &middot; Department of Computer Science &amp; Cognitive Engineering</p>
-    <p style="margin-top: 0.5rem; opacity: 0.8;">Phase 20 Publication Bundle &middot; Static, Self-Contained Research Dashboard &middot; Evaluated on USC ICT E-DAIC</p>
+    <p><strong>BimodalPsycheAI Benchmark Suite</strong> &middot; Unified Research &amp; Deployment Portal (Phases 9&ndash;23)</p>
+    <p style="margin-top: 0.5rem; opacity: 0.8;">Static, Self-Contained Research Dashboard &middot; Evaluated on USC ICT E-DAIC (Test Split Quarantined)</p>
 </footer>
+
+
+<div id="lightboxModal" class="lightbox-modal" role="dialog" aria-modal="true" aria-label="Image Preview">
+    <div class="lightbox-content">
+        <img id="lightboxImg" src="" alt="">
+        <div id="lightboxCaption" class="lightbox-caption"></div>
+    </div>
+</div>
+<script>
+(function () {
+    const buttons = document.querySelectorAll('.filter-btn');
+    const sections = document.querySelectorAll('section.section-block');
+
+    buttons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            buttons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            const filter = btn.getAttribute('data-filter');
+            sections.forEach(sec => {
+                if (filter === 'all') {
+                    sec.style.display = '';
+                } else {
+                    const cats = (sec.getAttribute('data-category') || '').split(/\s+/);
+                    sec.style.display = cats.includes(filter) ? '' : 'none';
+                }
+            });
+        });
+    });
+
+    const modal = document.getElementById('lightboxModal');
+    const modalImg = document.getElementById('lightboxImg');
+    const modalCap = document.getElementById('lightboxCaption');
+
+    document.querySelectorAll('.figure-box img').forEach(img => {
+        img.addEventListener('click', () => {
+            modalImg.src = img.getAttribute('src');
+            modalImg.alt = img.getAttribute('alt') || '';
+            const figBox = img.closest('.figure-box');
+            const cap = figBox ? figBox.querySelector('.figure-caption') : null;
+            modalCap.textContent = cap ? cap.textContent : (img.alt || '');
+            modal.classList.add('open');
+        });
+    });
+
+    modal.addEventListener('click', () => modal.classList.remove('open'));
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') modal.classList.remove('open');
+    });
+})();
+</script>
 
 </body>
 </html>
