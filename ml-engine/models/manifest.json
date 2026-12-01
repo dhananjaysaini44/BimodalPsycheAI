@@ -1,0 +1,84 @@
+{
+  "schema_version": "1.0",
+  "phase": "priority4_production_models",
+  "test_pids_in_training": 0,
+  "train_dev_full_n": 219,
+  "versions": {
+    "python": "3.13.0",
+    "numpy": "2.1.3",
+    "pandas": "2.2.3",
+    "scikit_learn": "1.5.2",
+    "joblib": "1.5.3"
+  },
+  "models": {
+    "early_logreg__whole_median": {
+      "file": "early_logreg__whole_median.joblib",
+      "sha256": "6f13a15fe80e5d5c9f1ba7b436df7c00d2032369f8bb1451a985771089d41626",
+      "reload_max_diff": 0.0,
+      "tau": 0.21391594937190234,
+      "n_train_dev": 219,
+      "feature_dim": 892,
+      "source": "phase24_synced"
+    },
+    "early_logreg__concat_mean": {
+      "file": "early_logreg__concat_mean.joblib",
+      "sha256": "43af04798568dcd397545259aac1afc66d2b739f3364cd75bc9ed8c4af024d36",
+      "reload_max_diff": 0.0,
+      "tau": 0.466413198326414,
+      "n_train_dev": 211,
+      "feature_dim": 2428,
+      "source": "phase24_synced"
+    },
+    "early_ridge__audio_combined_124__whole_mean_std": {
+      "file": "early_ridge__audio_combined_124__whole_mean_std.joblib",
+      "sha256": "e637c05754e93d57238bfcaec5e117c3fbc39e67939f52e99560abe3aca417cf",
+      "reload_max_diff": 0.0,
+      "n_train_dev": 219,
+      "feature_dim": 1660,
+      "source": "phase24_synced"
+    },
+    "late_convex__audio_combined_ridge__text_whole_mean_std_ridge": {
+      "file": "late_convex__audio_combined_ridge__text_whole_mean_std_ridge.joblib",
+      "sha256": "2cfce52e55fab9194dcaafb5c3fdf57addd4a88776ee07d38761979bf193659c",
+      "reload_max_diff": 0.0,
+      "n_train_dev": 219,
+      "w_audio": 0.1,
+      "w_text": 0.9,
+      "source": "phase24_synced"
+    },
+    "unimodal_audio_combined_124_cls": {
+      "file": "unimodal_audio_combined_124_cls.joblib",
+      "sha256": "1a996fc53985647b749e2fbe3eeb25cb61edfc59ecd72d433396631173bf0459",
+      "reload_max_diff": 0.0,
+      "tau": 0.18355641903416497,
+      "n_train_dev": 219,
+      "feature_dim": 124,
+      "source": "train_dev_unimodal_export"
+    },
+    "unimodal_audio_combined_ridge_reg": {
+      "file": "unimodal_audio_combined_ridge_reg.joblib",
+      "sha256": "b917eb7abb662895b1bcde0aba3b67c04532e53de7b5a7994877ec397934755d",
+      "reload_max_diff": 0.0,
+      "n_train_dev": 219,
+      "feature_dim": 124,
+      "source": "train_dev_unimodal_export"
+    },
+    "unimodal_text_whole_median_cls": {
+      "file": "unimodal_text_whole_median_cls.joblib",
+      "sha256": "66a2275cdb1f764df4d9031cae8e1b08cac0d41f10606f09561ab0e533e6bbfe",
+      "reload_max_diff": 0.0,
+      "tau": 0.25059806980640914,
+      "n_train_dev": 219,
+      "feature_dim": 768,
+      "source": "train_dev_unimodal_export"
+    },
+    "unimodal_text_whole_mean_std_ridge_reg": {
+      "file": "unimodal_text_whole_mean_std_ridge_reg.joblib",
+      "sha256": "af76dcc9d2dfc2b96f9b067f095bd52505e22f6905269c74569c76d65902c290",
+      "reload_max_diff": 0.0,
+      "n_train_dev": 219,
+      "feature_dim": 1536,
+      "source": "train_dev_unimodal_export"
+    }
+  }
+}
