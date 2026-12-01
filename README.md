@@ -130,7 +130,7 @@ flowchart LR
 
 ---
 
-## Official E-DAIC Test Results (Phase 24: `Train+Dev -> Test N=56`)
+## Official E-DAIC Test Results (`Train+Dev -> Test N=56`)
 
 All models were refitted once on `Train + Dev` (`N=219` full / `N=211` `concat__mean`, `test_pids_in_training = 0`) with zero post-hoc tuning on the held-out Official E-DAIC Test split (`N=56`):
 
