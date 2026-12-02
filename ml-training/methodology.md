@@ -2644,7 +2644,7 @@ Measured on CPU (`bert_device="cpu"`, `faster-whisper-small.en` `int8`) using a 
 ---
 
 ### 5. Automated Verification, Edge-Case Testing & Forensic Audit Summary
-- **Priority 4 Test Suite (`ml-engine/tests/test_ml_engine_priority4.py`)**: **`6 passed, 0 failed, 0 skipped`** (`18.11 s` in final verification), covering `/health` and `/orchestrator/*` preservation, Phase 24 SHA-256 and `< 1e-7` reload parity, strict 4-field `MlAnalysisClient` JSON contracts, silent/corrupted audio handling (`200` silent vs. `400` corrupt), $K=1$ zero-NaN `whole__mean_std` and $K \ge 3$ dynamic routing, `typed_response` isolation, empty-ASR low-confidence audio-only fallback, and HTTP `422` guardrails on mismatched IDs or `prompt`/`phq8_answers`.
+- **Phase 25 Test Suite (`ml-engine/tests/test_ml_engine_priority4.py`)**: **`6 passed, 0 failed, 0 skipped`** (`18.11 s` in final verification), covering `/health` and `/orchestrator/*` preservation, Phase 24 SHA-256 and `< 1e-7` reload parity, strict 4-field `MlAnalysisClient` JSON contracts, silent/corrupted audio handling (`200` silent vs. `400` corrupt), $K=1$ zero-NaN `whole__mean_std` and $K \ge 3$ dynamic routing, `typed_response` isolation, empty-ASR low-confidence audio-only fallback, and HTTP `422` guardrails on mismatched IDs or `prompt`/`phq8_answers`.
 - **Regression Suite (`ml-training/code/tests`)**: **`160 passed, 0 failed, 0 skipped`** (`24.31 s`).
 - **Independent Forensic Audit (`ml-training/outputs/ml_engine_benchmark_v1/forensic_audit_report.md`)**: **`PASS`** (`0` blockers), confirming 100% `app.openapi()` / `MlAnalysisClient` / `api_report.md` parity, Phase 24 SHA-256 match, `test_pids_in_training = 0`, and zero logged transcripts or Test PIDs.
 
@@ -2653,6 +2653,5 @@ Measured on CPU (`bert_device="cpu"`, `faster-whisper-small.en` `int8`) using a 
 ### 6. Deliverables & Downstream Integration Traceability
 - **Export CLI**: `ml-training/code/export_production_models.py`.
 - **Service & API (`ml-engine/`)**: `app/main.py`, `app/schemas/analysis.py`, `app/services/{model_registry,audio_service,asr_service,text_service,fusion_service}.py`, `app/routers/{voice_analysis,text_analysis,fusion,orchestrator}.py`, `tests/test_ml_engine_priority4.py`, `api_report.md`, `models/README.md`, `requirements.txt`.
-- **Priority 5 Readiness**: `ml-engine/` is ready for full-stack Dockerization and `backend/` $\leftrightarrow$ `frontend/` integration in Priority 5 (noting `.gitignore` should add `ml-engine/models/*.joblib` and `ml-engine/models/manifest.json` prior to staging).
 
 ---
