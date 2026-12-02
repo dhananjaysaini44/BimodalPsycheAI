@@ -1,5 +1,7 @@
 # BimodalPsycheAI — Multimodal Depression Screening System
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat)](LICENSE)
+
 **BimodalPsycheAI** is an adaptive, conversational mental health screening-support system that evaluates depressive-symptom risk using bimodal fusion across **acoustic vocal biomarkers** (124-d MFCC + eGeMAPS prosodic & spectral features) and **conversational text dynamics** (participant-only ASR + frozen DistilBERT embeddings), paired with a deterministic **PHQ-8** clinical questionnaire pathway.
 
 For visual workflows and data structures, see [`docs/diagrams/`](docs/diagrams/) for architecture blueprints, Level-0 and Level-1 Data Flow Diagrams (DFD), and sequence diagrams.
@@ -152,6 +154,7 @@ All models were refitted once on `Train + Dev` (`N=219` full / `N=211` `concat__
 ```text
 BimodalPsycheAI/
 ├── .gitignore                                 # Excludes dataset/, edaic-woz/, outputs/, node_modules/, .next/, target/
+├── LICENSE                                    # MIT License for source code
 ├── docker-compose.yml                         # Multi-container orchestration definition
 ├── README.md                                  # Project overview, documentation hub, architecture & quickstart
 ├── report.md                                  # Exhaustive ml-engine/ & ml-training/ file-by-file catalog
@@ -280,7 +283,9 @@ npm run dev
 
 
 ## License
-No `LICENSE` file is currently present in the repository; licensing terms are pending/unspecified.
+
+* **Source Code:** Licensed under the [MIT License](LICENSE).
+* **Pre-Trained Model Weights (`ml-engine/models/*.joblib`):** Trained on the USC ICT E-DAIC corpus and restricted strictly to **non-commercial academic research and educational use** in accordance with the USC ICT Data-Use Agreement.
 
 ---
 
