@@ -35,5 +35,296 @@
       "light": "How are you feeling about things going forward?",
       "deep": "Has it felt hard to see things getting better lately?"
     }
-  ]
+  ],
+  "pathway_1_prompts": [
+    {
+      "id": "p1_daily_rhythm_01",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "daily_rhythm",
+      "theme_label": "Daily Rhythm & Routines",
+      "prompt": "Walk me through what a typical morning has looked like for you from the time you get up until midday.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_daily_rhythm_02",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "daily_rhythm",
+      "theme_label": "Daily Rhythm & Routines",
+      "prompt": "Tell me about how your evenings usually wind down and what tends to fill the last couple of hours of your day.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_daily_rhythm_03",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "daily_rhythm",
+      "theme_label": "Daily Rhythm & Routines",
+      "prompt": "How does your weekday routine compare with your weekends lately, and which parts feel easiest to stick with?",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_daily_rhythm_04",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "daily_rhythm",
+      "theme_label": "Daily Rhythm & Routines",
+      "prompt": "Describe how you pace your responsibilities across a busy day and what helps you transition between tasks.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_energy_pace_01",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "energy_pace",
+      "theme_label": "Energy, Pace & Mental Bandwidth",
+      "prompt": "Tell me about the kinds of activities that leave you feeling noticeably more charged versus the ones that drain you quickly.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_energy_pace_02",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "energy_pace",
+      "theme_label": "Energy, Pace & Mental Bandwidth",
+      "prompt": "Walk me through how you handled a demanding day recently and how your stamina held up from start to finish.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_energy_pace_03",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "energy_pace",
+      "theme_label": "Energy, Pace & Mental Bandwidth",
+      "prompt": "How has your mental clarity shifted across different times of the day, and when do you feel sharpest?",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_energy_pace_04",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "energy_pace",
+      "theme_label": "Energy, Pace & Mental Bandwidth",
+      "prompt": "Tell me about a time this past week when your plate felt full and how you decided what to prioritize.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_rest_sleep_01",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "rest_sleep",
+      "theme_label": "Rest, Sleep & Recovery",
+      "prompt": "How restful have your nights felt lately, and what does the hour right before you try to sleep usually look like?",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_rest_sleep_02",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "rest_sleep",
+      "theme_label": "Rest, Sleep & Recovery",
+      "prompt": "Walk me through what waking up feels like for you right now — do you tend to feel refreshed or slow to get going?",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_rest_sleep_03",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "rest_sleep",
+      "theme_label": "Rest, Sleep & Recovery",
+      "prompt": "Tell me about how consistent your bedtime and wake-up hours have been over the past couple of weeks.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_rest_sleep_04",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "rest_sleep",
+      "theme_label": "Rest, Sleep & Recovery",
+      "prompt": "When you need to recharge during a long week, what kind of rest or quiet time actually helps you recover?",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_social_connection_01",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "social_connection",
+      "theme_label": "Social Connection & Support",
+      "prompt": "Tell me about a recent conversation or hangout with someone in your life that stood out to you.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_social_connection_02",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "social_connection",
+      "theme_label": "Social Connection & Support",
+      "prompt": "How have you been balancing time spent around other people with time to yourself lately?",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_social_connection_03",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "social_connection",
+      "theme_label": "Social Connection & Support",
+      "prompt": "Walk me through who you usually turn to when you want to talk something through, and how supported you feel by them.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_social_connection_04",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "social_connection",
+      "theme_label": "Social Connection & Support",
+      "prompt": "Describe how easy or effortful it has felt recently to reach out, reply to messages, or make plans with others.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_interests_focus_01",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "interests_focus",
+      "theme_label": "Interests, Focus & Everyday Engagement",
+      "prompt": "Tell me about a hobby, project, or pastime that has genuinely held your attention recently.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_interests_focus_02",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "interests_focus",
+      "theme_label": "Interests, Focus & Everyday Engagement",
+      "prompt": "Walk me through a small moment of curiosity, learning, or satisfaction you had during the past week.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_interests_focus_03",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "interests_focus",
+      "theme_label": "Interests, Focus & Everyday Engagement",
+      "prompt": "How has it been to stay absorbed in a book, show, or task without your mind drifting somewhere else?",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_interests_focus_04",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "interests_focus",
+      "theme_label": "Interests, Focus & Everyday Engagement",
+      "prompt": "Describe what you usually gravitate toward when you have an unscheduled hour of free time to yourself.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_stressors_outlook_01",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "stressors_outlook",
+      "theme_label": "Stressors, Change & Looking Ahead",
+      "prompt": "Tell me about an unexpected curveball or change in plans you navigated recently and how you adjusted.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_stressors_outlook_02",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "stressors_outlook",
+      "theme_label": "Stressors, Change & Looking Ahead",
+      "prompt": "Walk me through what has been occupying the largest share of your thoughts over the past several days.",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_stressors_outlook_03",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "stressors_outlook",
+      "theme_label": "Stressors, Change & Looking Ahead",
+      "prompt": "How have you been approaching upcoming commitments or decisions on your calendar over the next few weeks?",
+      "target_duration_sec": [30, 90]
+    },
+    {
+      "id": "p1_stressors_outlook_04",
+      "pathway": "pathway_1_indirect_conversational",
+      "theme": "stressors_outlook",
+      "theme_label": "Stressors, Change & Looking Ahead",
+      "prompt": "Tell me about something coming up in the near future that you are planning for or looking forward to.",
+      "target_duration_sec": [30, 90]
+    }
+  ],
+  "pathway_2_phq8": {
+    "instrument": "PHQ-8",
+    "citation": "Kroenke et al., 2009",
+    "pathway": "pathway_2_direct_phq8",
+    "scoring_mode": "deterministic_backend_only",
+    "excluded_from_ml_inference": true,
+    "stem": "Over the last 2 weeks, how often have you been bothered by any of the following problems?",
+    "score_range": [0, 24],
+    "binary_cutoff": 10,
+    "options": [
+      {
+        "value": 0,
+        "label": "Not at all"
+      },
+      {
+        "value": 1,
+        "label": "Several days"
+      },
+      {
+        "value": 2,
+        "label": "More than half the days"
+      },
+      {
+        "value": 3,
+        "label": "Nearly every day"
+      }
+    ],
+    "items": [
+      {
+        "id": "phq8_1",
+        "domain": "anhedonia",
+        "text": "Little interest or pleasure in doing things"
+      },
+      {
+        "id": "phq8_2",
+        "domain": "depressed_mood",
+        "text": "Feeling down, depressed, or hopeless"
+      },
+      {
+        "id": "phq8_3",
+        "domain": "sleep_disturbance",
+        "text": "Trouble falling or staying asleep, or sleeping too much"
+      },
+      {
+        "id": "phq8_4",
+        "domain": "fatigue",
+        "text": "Feeling tired or having little energy"
+      },
+      {
+        "id": "phq8_5",
+        "domain": "appetite",
+        "text": "Poor appetite or overeating"
+      },
+      {
+        "id": "phq8_6",
+        "domain": "worthlessness_guilt",
+        "text": "Feeling bad about yourself — or that you are a failure or have let yourself or your family down"
+      },
+      {
+        "id": "phq8_7",
+        "domain": "concentration",
+        "text": "Trouble concentrating on things, such as reading the newspaper or watching television"
+      },
+      {
+        "id": "phq8_8",
+        "domain": "psychomotor",
+        "text": "Moving or speaking so slowly that other people could have noticed? Or the opposite — being so fidgety or restless that you have been moving around a lot more than usual"
+      }
+    ],
+    "severity_bands": [
+      {
+        "min": 0,
+        "max": 4,
+        "label": "Minimal"
+      },
+      {
+        "min": 5,
+        "max": 9,
+        "label": "Mild"
+      },
+      {
+        "min": 10,
+        "max": 14,
+        "label": "Moderate"
+      },
+      {
+        "min": 15,
+        "max": 19,
+        "label": "Moderately Severe"
+      },
+      {
+        "min": 20,
+        "max": 24,
+        "label": "Severe"
+      }
+    ]
+  }
 }
