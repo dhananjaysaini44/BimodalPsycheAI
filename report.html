@@ -270,7 +270,7 @@ tr:nth-child(even) td { background: #f8fafc; }
 <main class="main-content">
     <header id="exec-summary" class="cover-block">
         <h1>BimodalPsycheAI: End-to-End Methodology, Official Test Evaluation &amp; CPU Deployment Report</h1>
-        <p style="margin:0.25rem 0;color:var(--muted);">Version 1.0 &middot; Date: 2026-12-01 &middot; E-DAIC Benchmark (Phases 1&ndash;24) &amp; Priority 4 <code>ml-engine/</code> Deployment</p>
+        <p style="margin:0.25rem 0;color:var(--muted);">Version 1.0 &middot; Date: 2026-12-01 &middot; E-DAIC Benchmark (Phases 1&ndash;25) <code>ml-engine/</code> Deployment</p>
         <div class="meta-badges">
             <span class="badge">Train N=163 &middot; Dev N=56</span>
             <span class="badge badge-green">Official Test N=56 (One-Time Holdout, Zero Leakage)</span>
@@ -1379,7 +1379,7 @@ Linear Output Head: Linear(32, 1) -&gt; Scalar Output</code></pre>
     
 <section id="sec-27-phase25" class="meth-section major-section">
 <h2>27. Phase 25: Production <code>ml-engine/</code> CPU Inference &amp; Benchmark Summary</h2>
-<p>Priority 4 deploys the frozen Phase 24 <code>Train + Dev</code> (N=219 / N=211) pipelines into the CPU-compatible FastAPI inference service (<code>ml-engine/</code>) with strict <code>MlAnalysisClient</code> contract alignment (<code>fail-on-unknown-properties=true</code>) and zero test-split leakage (<code>test_pids_in_training = 0</code>).</p>
+<p>Phase 25 deploys the frozen Phase 24 <code>Train + Dev</code> (N=219 / N=211) pipelines into the CPU-compatible FastAPI inference service (<code>ml-engine/</code>) with strict <code>MlAnalysisClient</code> contract alignment (<code>fail-on-unknown-properties=true</code>) and zero test-split leakage (<code>test_pids_in_training = 0</code>).</p>
 
 <h3>1. FastAPI Endpoints &amp; Backend Contract</h3>
 <div class="table-wrap"><table>
