@@ -6,8 +6,8 @@ import com.bimodalpsyche.backend.auth.service.OtpService;
 import com.bimodalpsyche.backend.auth.repository.OtpVerificationRepository;
 import com.bimodalpsyche.backend.auth.repository.RefreshTokenRepository;
 import com.bimodalpsyche.backend.session.repository.AssessmentSessionRepository;
-import com.bimodalpsyche.backend.session.repository.AudioFileRepository;
 import com.bimodalpsyche.backend.session.repository.CrisisEventRepository;
+import com.bimodalpsyche.backend.session.repository.SessionAudioFileRepository;
 import com.bimodalpsyche.backend.session.repository.SessionTurnRepository;
 import com.bimodalpsyche.backend.session.repository.TurnAnalysisRepository;
 import com.bimodalpsyche.backend.session.service.AudioStorageService;
@@ -16,8 +16,6 @@ import com.bimodalpsyche.backend.user.model.EmploymentType;
 import com.bimodalpsyche.backend.user.model.Gender;
 import com.bimodalpsyche.backend.user.model.MaritalStatus;
 import com.bimodalpsyche.backend.user.model.User;
-import com.bimodalpsyche.backend.user.repository.FamilyHistoryRepository;
-import com.bimodalpsyche.backend.user.repository.MedicalHistoryRepository;
 import com.bimodalpsyche.backend.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,7 +53,7 @@ class UserAccountServiceTest {
     @Mock
     private SessionTurnRepository turnRepository;
     @Mock
-    private AudioFileRepository audioFileRepository;
+    private SessionAudioFileRepository sessionAudioFileRepository;
     @Mock
     private TurnAnalysisRepository turnAnalysisRepository;
     @Mock
@@ -64,10 +62,6 @@ class UserAccountServiceTest {
     private AssessmentRepository assessmentRepository;
     @Mock
     private AssessmentAnalysisResultRepository assessmentAnalysisResultRepository;
-    @Mock
-    private MedicalHistoryRepository medicalHistoryRepository;
-    @Mock
-    private FamilyHistoryRepository familyHistoryRepository;
     @Mock
     private RefreshTokenRepository refreshTokenRepository;
     @Mock
@@ -81,10 +75,9 @@ class UserAccountServiceTest {
     void setUp() {
         service = new UserAccountService(
                 userRepository, passwordEncoder, otpService, sessionRepository, turnRepository,
-                audioFileRepository, turnAnalysisRepository, crisisEventRepository,
+                sessionAudioFileRepository, turnAnalysisRepository, crisisEventRepository,
                 assessmentRepository, assessmentAnalysisResultRepository,
-                medicalHistoryRepository, familyHistoryRepository, refreshTokenRepository,
-                otpVerificationRepository, audioStorageService);
+                refreshTokenRepository, otpVerificationRepository, audioStorageService);
     }
 
     @Test
@@ -104,10 +97,7 @@ class UserAccountServiceTest {
         ReflectionTestUtils.setField(request, "dateOfBirth", LocalDate.of(1990, 1, 1));
         ReflectionTestUtils.setField(request, "gender", Gender.OTHERS);
         ReflectionTestUtils.setField(request, "maritalStatus", MaritalStatus.SINGLE);
-        ReflectionTestUtils.setField(request, "jobTitle", "Engineer");
         ReflectionTestUtils.setField(request, "employmentType", EmploymentType.EMPLOYED);
-        ReflectionTestUtils.setField(request, "phoneNumber", "+12345678901");
-        ReflectionTestUtils.setField(request, "workingHoursPerWeek", 40);
 
         UserAccountService.ProfileResponse result = service.updateProfile(EMAIL, request);
 
@@ -144,9 +134,6 @@ class UserAccountServiceTest {
         when(userRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("correct", user.getPassword())).thenReturn(true);
         when(sessionRepository.findAllByUser_Id(user.getId())).thenReturn(List.of());
-        when(medicalHistoryRepository.findByUser(user)).thenReturn(Optional.empty());
-        when(familyHistoryRepository.findByUser(user)).thenReturn(Optional.empty());
-
         service.deleteAccount(EMAIL, "correct", "123456");
 
         verify(otpService).verifyAndConsumeAccountActionOtp(EMAIL, "123456");

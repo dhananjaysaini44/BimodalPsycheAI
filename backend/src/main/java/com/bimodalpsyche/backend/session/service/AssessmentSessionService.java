@@ -1,14 +1,21 @@
 package com.bimodalpsyche.backend.session.service;
 
 import com.bimodalpsyche.backend.auth.exception.LegalConsentRequiredException;
+import com.bimodalpsyche.backend.assessment.service.AssessmentAnalysisService;
+import com.bimodalpsyche.backend.crisis.dto.CrisisResourceResponse;
+import com.bimodalpsyche.backend.crisis.service.CrisisEventService;
+import com.bimodalpsyche.backend.crisis.service.CrisisSafetyService;
 import com.bimodalpsyche.backend.session.exception.ActiveSessionExistsException;
 import com.bimodalpsyche.backend.session.exception.InvalidSessionStateException;
 import com.bimodalpsyche.backend.session.exception.SessionNotFoundException;
 import com.bimodalpsyche.backend.session.model.AssessmentSession;
+import com.bimodalpsyche.backend.session.model.SessionPathway;
 import com.bimodalpsyche.backend.session.model.SessionStatus;
 import com.bimodalpsyche.backend.session.repository.AssessmentSessionRepository;
+import com.bimodalpsyche.backend.session.repository.CrisisEventRepository;
+import com.bimodalpsyche.backend.session.repository.Phq8AnswerRepository;
+import com.bimodalpsyche.backend.session.repository.SessionAudioFileRepository;
 import com.bimodalpsyche.backend.question.repository.QuestionBankVersionRepository;
-import com.bimodalpsyche.backend.user.exception.HistoryRequiredException;
 import com.bimodalpsyche.backend.user.model.User;
 import com.bimodalpsyche.backend.user.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,6 +37,12 @@ public class AssessmentSessionService {
     private final UserRepository userRepository;
     private final SessionQuestionService sessionQuestionService;
     private final QuestionBankVersionRepository questionBankVersionRepository;
+    private final Phq8AnswerRepository phq8AnswerRepository;
+    private final SessionAudioFileRepository sessionAudioFileRepository;
+    private final CrisisEventRepository crisisEventRepository;
+    private final AssessmentAnalysisService assessmentAnalysisService;
+    private final CrisisEventService crisisEventService;
+    private final CrisisSafetyService crisisSafetyService;
     private final String termsVersion;
     private final String privacyPolicyVersion;
 
@@ -38,21 +51,35 @@ public class AssessmentSessionService {
             UserRepository userRepository,
             SessionQuestionService sessionQuestionService,
             QuestionBankVersionRepository questionBankVersionRepository,
+            Phq8AnswerRepository phq8AnswerRepository,
+            SessionAudioFileRepository sessionAudioFileRepository,
+            CrisisEventRepository crisisEventRepository,
+            AssessmentAnalysisService assessmentAnalysisService,
+            CrisisEventService crisisEventService,
+            CrisisSafetyService crisisSafetyService,
             @Value("${app.legal.terms-version}") String termsVersion,
             @Value("${app.legal.privacy-policy-version}") String privacyPolicyVersion) {
         this.sessionRepository = sessionRepository;
         this.userRepository = userRepository;
         this.sessionQuestionService = sessionQuestionService;
         this.questionBankVersionRepository = questionBankVersionRepository;
+        this.phq8AnswerRepository = phq8AnswerRepository;
+        this.sessionAudioFileRepository = sessionAudioFileRepository;
+        this.crisisEventRepository = crisisEventRepository;
+        this.assessmentAnalysisService = assessmentAnalysisService;
+        this.crisisEventService = crisisEventService;
+        this.crisisSafetyService = crisisSafetyService;
         this.termsVersion = termsVersion;
         this.privacyPolicyVersion = privacyPolicyVersion;
     }
 
     @Transactional
-    public SessionResponse start(String email) {
+    public SessionResponse start(String email, SessionPathway pathway) {
+        if (pathway == null) {
+            throw new InvalidSessionStateException("Select either the VOICE or PHQ8 pathway.");
+        }
         User user = lockUser(email);
         requireCurrentConsent(user);
-        requireCompletedHistories(user);
 
         if (findUnfinished(user.getId()).isPresent()) {
             throw new ActiveSessionExistsException(
@@ -63,9 +90,12 @@ public class AssessmentSessionService {
         AssessmentSession session = new AssessmentSession();
         session.setUser(user);
         session.setStatus(SessionStatus.IN_PROGRESS);
+        session.setPathway(pathway);
         session.setCurrentTurnNumber(0);
-        session.setQuestionBankVersion(questionBankVersionRepository.findFirstByActiveTrueOrderByIdDesc()
-                .orElseThrow(() -> new IllegalStateException("No active question bank is configured")));
+        if (pathway == SessionPathway.VOICE) {
+            session.setQuestionBankVersion(questionBankVersionRepository.findFirstByActiveTrueOrderByIdDesc()
+                    .orElseThrow(() -> new IllegalStateException("No active question bank is configured")));
+        }
         session.setStartedAt(now);
         session.setLastActivityAt(now);
 
@@ -113,6 +143,8 @@ public class AssessmentSessionService {
         }
 
         LocalDateTime now = LocalDateTime.now();
+        crisisEventRepository.findAllBySession_IdAndResolvedAtIsNull(sessionId)
+                .forEach(event -> event.setResolvedAt(now));
         session.setStatus(SessionStatus.IN_PROGRESS);
         if (session.getStartedAt() == null) session.setStartedAt(now);
         session.setLastActivityAt(now);
@@ -120,7 +152,7 @@ public class AssessmentSessionService {
     }
 
     @Transactional
-    public SessionResponse complete(Long sessionId, String email) {
+    public CompletionResponse complete(Long sessionId, String email) {
         User user = lockUser(email);
         AssessmentSession session = getOwnedSession(sessionId, user.getId())
                 .orElseThrow(() -> new SessionNotFoundException("Session not found"));
@@ -128,15 +160,52 @@ public class AssessmentSessionService {
         if (session.getStatus() != SessionStatus.IN_PROGRESS && session.getStatus() != SessionStatus.PAUSED) {
             throw new InvalidSessionStateException("Only an in-progress session can be completed.");
         }
-        if (!sessionQuestionService.hasCompletedQuestionBank(session)) {
-            throw new InvalidSessionStateException("Answer one question from every active question theme before completing the session.");
+        if (session.getStatus() == SessionStatus.PAUSED
+                && crisisEventRepository.existsBySession_IdAndResolvedAtIsNull(sessionId)) {
+            throw new InvalidSessionStateException(
+                    "Resume the session after reviewing crisis support before completing it.");
+        }
+        boolean completePathway = switch (session.getPathway()) {
+            case VOICE -> sessionQuestionService.hasCompletedQuestionBank(session);
+            case PHQ8 -> phq8AnswerRepository.countBySession_Id(sessionId) == 8;
+            case null -> false;
+        };
+        if (!completePathway) {
+            String message = session.getPathway() == SessionPathway.PHQ8
+                    ? "Submit all eight PHQ-8 answers before completing the session."
+                    : "Answer one question from every active question theme before completing the session.";
+            throw new InvalidSessionStateException(message);
+        }
+        if (session.getPathway() == SessionPathway.VOICE
+                && sessionAudioFileRepository.findBySession_Id(sessionId).isEmpty()) {
+            throw new InvalidSessionStateException(
+                    "Upload the complete interview audio before completing the session.");
+        }
+
+        boolean crisisScreeningPerformed = false;
+        if (session.getPathway() == SessionPathway.VOICE) {
+            boolean previouslyFlagged = crisisEventRepository.existsBySession_IdAndDetectionType(
+                    sessionId, CrisisEventService.VOICE_TRANSCRIPT_DETECTION_TYPE);
+            AssessmentAnalysisService.VoiceCompletionCheck voiceCheck =
+                    assessmentAnalysisService.analyzeVoiceForCompletion(session, !previouslyFlagged);
+            crisisScreeningPerformed = previouslyFlagged || voiceCheck.crisisScreeningPerformed();
+            if (voiceCheck.crisisDetected()) {
+                List<CrisisResourceResponse> resources = crisisSafetyService.getActiveResources();
+                SessionStatus status = crisisEventService.pauseForVoiceTranscript(
+                        sessionId, email, !resources.isEmpty());
+                session.setStatus(status);
+                return CompletionResponse.from(
+                        session, true, true, CrisisSafetyService.CRISIS_GUIDANCE, resources);
+            }
         }
 
         LocalDateTime now = LocalDateTime.now();
         session.setStatus(SessionStatus.COMPLETED);
         session.setCompletedAt(now);
         session.setLastActivityAt(now);
-        return SessionResponse.from(sessionRepository.saveAndFlush(session));
+        sessionRepository.saveAndFlush(session);
+        return CompletionResponse.from(
+                session, false, crisisScreeningPerformed, null, List.of());
     }
 
     @Transactional
@@ -171,13 +240,6 @@ public class AssessmentSessionService {
         }
     }
 
-    private void requireCompletedHistories(User user) {
-        if (!user.isMedicalProfileCompleted() || !user.isFamilyHistoryCompleted()) {
-            throw new HistoryRequiredException(
-                    "Complete both medical history and family history before starting an assessment session.");
-        }
-    }
-
     private Optional<AssessmentSession> findUnfinished(Long userId) {
         return sessionRepository.findFirstByUser_IdAndStatusInOrderByCreatedAtDesc(
                 userId, UNFINISHED_STATUSES);
@@ -190,6 +252,7 @@ public class AssessmentSessionService {
     public record SessionResponse(
             Long id,
             SessionStatus status,
+            SessionPathway pathway,
             int currentTurnNumber,
             LocalDateTime startedAt,
             LocalDateTime lastActivityAt,
@@ -199,11 +262,47 @@ public class AssessmentSessionService {
             return new SessionResponse(
                     session.getId(),
                     session.getStatus(),
+                    session.getPathway(),
                     session.getCurrentTurnNumber(),
                     session.getStartedAt(),
                     session.getLastActivityAt(),
                     session.getCompletedAt(),
                     session.getCreatedAt());
+        }
+    }
+
+    public record CompletionResponse(
+            Long id,
+            SessionStatus status,
+            SessionPathway pathway,
+            int currentTurnNumber,
+            LocalDateTime startedAt,
+            LocalDateTime lastActivityAt,
+            LocalDateTime completedAt,
+            LocalDateTime createdAt,
+            boolean crisisDetected,
+            boolean crisisScreeningPerformed,
+            String crisisGuidance,
+            List<CrisisResourceResponse> crisisResources) {
+        private static CompletionResponse from(
+                AssessmentSession session,
+                boolean crisisDetected,
+                boolean crisisScreeningPerformed,
+                String crisisGuidance,
+                List<CrisisResourceResponse> crisisResources) {
+            return new CompletionResponse(
+                    session.getId(),
+                    session.getStatus(),
+                    session.getPathway(),
+                    session.getCurrentTurnNumber(),
+                    session.getStartedAt(),
+                    session.getLastActivityAt(),
+                    session.getCompletedAt(),
+                    session.getCreatedAt(),
+                    crisisDetected,
+                    crisisScreeningPerformed,
+                    crisisGuidance,
+                    crisisResources);
         }
     }
 }

@@ -6,56 +6,53 @@ import com.bimodalpsyche.backend.assessment.model.AssessmentAnalysisResult;
 import com.bimodalpsyche.backend.assessment.model.Severity;
 import com.bimodalpsyche.backend.assessment.repository.AssessmentAnalysisResultRepository;
 import com.bimodalpsyche.backend.assessment.repository.AssessmentRepository;
-import com.bimodalpsyche.backend.question.model.QuestionBankVersion;
 import com.bimodalpsyche.backend.session.exception.InvalidSessionStateException;
 import com.bimodalpsyche.backend.session.exception.MlAnalysisUnavailableException;
 import com.bimodalpsyche.backend.session.exception.SessionNotFoundException;
 import com.bimodalpsyche.backend.session.model.AssessmentSession;
-import com.bimodalpsyche.backend.session.model.AudioFile;
-import com.bimodalpsyche.backend.session.model.ResponseType;
-import com.bimodalpsyche.backend.session.model.SessionTurn;
+import com.bimodalpsyche.backend.session.model.Phq8Answer;
+import com.bimodalpsyche.backend.session.model.SessionPathway;
+import com.bimodalpsyche.backend.session.model.SessionAudioFile;
 import com.bimodalpsyche.backend.session.repository.AssessmentSessionRepository;
-import com.bimodalpsyche.backend.session.repository.AudioFileRepository;
-import com.bimodalpsyche.backend.session.repository.SessionTurnRepository;
+import com.bimodalpsyche.backend.session.repository.Phq8AnswerRepository;
+import com.bimodalpsyche.backend.session.repository.SessionAudioFileRepository;
 import com.bimodalpsyche.backend.session.service.AudioStorageService;
 import com.bimodalpsyche.backend.session.service.MlAnalysisClient;
 import com.bimodalpsyche.backend.session.service.TextEncryptionService;
-import com.bimodalpsyche.backend.user.model.User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 
 @Service
 public class AssessmentAnalysisService {
     private final AssessmentSessionRepository sessionRepository;
-    private final SessionTurnRepository turnRepository;
-    private final AudioFileRepository audioFileRepository;
+    private final SessionAudioFileRepository sessionAudioFileRepository;
     private final AssessmentRepository assessmentRepository;
     private final AssessmentAnalysisResultRepository analysisResultRepository;
     private final MlAnalysisClient mlAnalysisClient;
     private final AudioStorageService audioStorageService;
     private final TextEncryptionService encryptionService;
+    private final Phq8AnswerRepository phq8AnswerRepository;
 
     public AssessmentAnalysisService(
             AssessmentSessionRepository sessionRepository,
-            SessionTurnRepository turnRepository,
-            AudioFileRepository audioFileRepository,
+            SessionAudioFileRepository sessionAudioFileRepository,
             AssessmentRepository assessmentRepository,
             AssessmentAnalysisResultRepository analysisResultRepository,
             MlAnalysisClient mlAnalysisClient,
             AudioStorageService audioStorageService,
-            TextEncryptionService encryptionService) {
+            TextEncryptionService encryptionService,
+            Phq8AnswerRepository phq8AnswerRepository) {
         this.sessionRepository = sessionRepository;
-        this.turnRepository = turnRepository;
-        this.audioFileRepository = audioFileRepository;
+        this.sessionAudioFileRepository = sessionAudioFileRepository;
         this.assessmentRepository = assessmentRepository;
         this.analysisResultRepository = analysisResultRepository;
         this.mlAnalysisClient = mlAnalysisClient;
         this.audioStorageService = audioStorageService;
         this.encryptionService = encryptionService;
+        this.phq8AnswerRepository = phq8AnswerRepository;
     }
 
     @Transactional
@@ -80,90 +77,101 @@ public class AssessmentAnalysisService {
     }
 
     private AssessmentResponse analyzeAndSave(AssessmentSession session) {
-        List<SessionTurn> turns = turnRepository.findAllBySession_IdOrderByTurnNumberAsc(session.getId());
-        List<SessionTurn> textTurns = turns.stream()
-                .filter(turn -> turn.getResponseType() == ResponseType.TEXT)
-                .toList();
-        List<AudioFile> audioFiles = audioFileRepository
-                .findAllByTurn_Session_IdOrderByTurn_TurnNumberAsc(session.getId());
-        if (textTurns.isEmpty() && audioFiles.isEmpty()) {
-            throw new InvalidSessionStateException("The completed session has no analyzable text or audio responses.");
+        if (session.getPathway() == SessionPathway.PHQ8) {
+            return analyzePhq8AndSave(session);
         }
+        if (session.getPathway() == SessionPathway.VOICE) {
+            throw new InvalidSessionStateException(
+                    "VOICE assessment must be generated during session completion.");
+        }
+        throw new InvalidSessionStateException("The session has no supported assessment pathway.");
+    }
 
-        MlAnalysisClient.ModelAnalysisResult textResult = null;
-        MlAnalysisClient.ModelAnalysisResult voiceResult = null;
-        MlAnalysisClient.ModelAnalysisResult finalResult;
+    @Transactional
+    public VoiceCompletionCheck analyzeVoiceForCompletion(
+            AssessmentSession session, boolean includeCrisisSignal) {
+        SessionAudioFile audioFile = sessionAudioFileRepository.findBySession_Id(session.getId())
+                .orElseThrow(() -> new InvalidSessionStateException(
+                        "The voice session has no interview audio."));
+
+        byte[] interviewAudio;
         try {
-            if (!textTurns.isEmpty()) {
-                String text = textTurns.stream()
-                        .map(turn -> turn.getQuestionTextSnapshot() + "\n" +
-                                encryptionService.decrypt(turn.getResponseTextEncrypted()))
-                        .reduce((first, second) -> first + "\n\n" + second)
-                        .orElseThrow();
-                textResult = mlAnalysisClient.analyzeText(text);
-            }
-            if (!audioFiles.isEmpty()) {
-                List<MlAnalysisClient.ModelAnalysisResult> perTurn = new ArrayList<>();
-                for (AudioFile file : audioFiles) {
-                    byte[] audio = audioStorageService.read(file.getStoragePath());
-                    perTurn.add(mlAnalysisClient.analyzeVoice(
-                            audio, file.getMimeType(), file.getOriginalFilename()));
-                }
-                voiceResult = aggregateVoiceResults(perTurn);
-            }
-            if (textResult != null && voiceResult != null) {
-                finalResult = mlAnalysisClient.fuse(textResult, voiceResult);
-            } else {
-                finalResult = textResult != null ? textResult : voiceResult;
-            }
+            interviewAudio = audioStorageService.read(audioFile.getStoragePath());
         } catch (RuntimeException ex) {
             throw new MlAnalysisUnavailableException(
-                    "Assessment analysis is unavailable. No assessment result was saved; try again when the ML service is ready.", ex);
+                    "The stored voice recording could not be read. No result was saved.", ex);
+        }
+        MlAnalysisClient.MultimodalAnalysisResult result;
+        try {
+            result = mlAnalysisClient.analyzeMultimodal(
+                    interviewAudio, "session-" + session.getId() + ".wav", includeCrisisSignal);
+        } catch (MlAnalysisUnavailableException ex) {
+            throw ex;
+        } catch (RuntimeException ex) {
+            throw new MlAnalysisUnavailableException(
+                    "Voice assessment is unavailable. No result was saved; try again when audio processing and the ML service are ready.",
+                    ex);
+        } finally {
+            java.util.Arrays.fill(interviewAudio, (byte) 0);
         }
 
-        User user = session.getUser();
-        Assessment assessment = new Assessment();
-        assessment.setSession(session);
-        assessment.setUser(user);
-        assessment.setScore(finalResult.score());
-        assessment.setProbability(finalResult.probability());
-        assessment.setSeverity(finalResult.severityValue());
-        assessment.setExplanationEncrypted(finalResult.explanation() == null || finalResult.explanation().isBlank()
-                ? null : encryptionService.encrypt(finalResult.explanation()));
-        assessment.setCompletedAt(LocalDateTime.now());
-        assessment = assessmentRepository.saveAndFlush(assessment);
+        boolean crisisDetected = Boolean.TRUE.equals(result.crisisDetected())
+                && Boolean.TRUE.equals(result.crisisScreeningPerformed());
+        boolean crisisScreeningPerformed = Boolean.TRUE.equals(result.crisisScreeningPerformed());
+        if (includeCrisisSignal && !crisisScreeningPerformed) {
+            throw new MlAnalysisUnavailableException(
+                    "No ASR transcript was available for crisis screening. Completion was not finalized and no assessment was saved.");
+        }
+        if (crisisDetected) {
+            return new VoiceCompletionCheck(true, true);
+        }
 
-        if (textResult != null) {
-            saveAnalysisResult(assessment, AnalysisModality.TEXT, textResult);
+        Assessment assessment = saveAssessment(session, result.score(), result.probability(),
+                result.severityValue(), result.explanation());
+        saveAnalysisResult(assessment, AnalysisModality.FUSION, result.score(), result.probability());
+        analysisResultRepository.flush();
+        return new VoiceCompletionCheck(false, crisisScreeningPerformed);
+    }
+
+    private AssessmentResponse analyzePhq8AndSave(AssessmentSession session) {
+        List<Phq8Answer> answers = phq8AnswerRepository
+                .findAllBySession_IdOrderByItemNumberAsc(session.getId());
+        if (answers.size() != 8) {
+            throw new InvalidSessionStateException("All eight PHQ-8 answers are required before scoring.");
         }
-        if (voiceResult != null) {
-            saveAnalysisResult(assessment, AnalysisModality.VOICE, voiceResult);
-        }
-        if (textResult != null && voiceResult != null) {
-            saveAnalysisResult(assessment, AnalysisModality.FUSION, finalResult);
-        }
+
+        int score = answers.stream()
+                .mapToInt(answer -> Integer.parseInt(encryptionService.decrypt(answer.getAnswerScoreEncrypted())))
+                .sum();
+        Severity severity = phq8Severity(score);
+        Assessment assessment = saveAssessment(session, (float) score, null, severity,
+                "Deterministic PHQ-8 total score: " + score + "/24.");
+        saveAnalysisResult(assessment, AnalysisModality.PHQ8, (float) score, null);
         analysisResultRepository.flush();
         return response(assessment);
     }
 
-    private MlAnalysisClient.ModelAnalysisResult aggregateVoiceResults(
-            List<MlAnalysisClient.ModelAnalysisResult> results) {
-        float score = (float) results.stream().mapToDouble(MlAnalysisClient.ModelAnalysisResult::score).average()
-                .orElseThrow();
-        float probability = (float) results.stream()
-                .mapToDouble(MlAnalysisClient.ModelAnalysisResult::probability).average().orElseThrow();
-        Severity severity = results.stream().map(MlAnalysisClient.ModelAnalysisResult::severityValue)
-                .max(java.util.Comparator.comparingInt(AssessmentAnalysisService::severityRank)).orElseThrow();
-        return new MlAnalysisClient.ModelAnalysisResult(score, probability, severity.name(), null);
+    private Assessment saveAssessment(
+            AssessmentSession session, Float score, Float probability, Severity severity, String explanation) {
+        Assessment assessment = new Assessment();
+        assessment.setSession(session);
+        assessment.setUser(session.getUser());
+        assessment.setScore(score);
+        assessment.setProbability(probability);
+        assessment.setSeverity(severity);
+        assessment.setExplanationEncrypted(explanation == null || explanation.isBlank()
+                ? null : encryptionService.encrypt(explanation));
+        assessment.setCompletedAt(LocalDateTime.now());
+        return assessmentRepository.saveAndFlush(assessment);
     }
 
     private void saveAnalysisResult(
-            Assessment assessment, AnalysisModality modality, MlAnalysisClient.ModelAnalysisResult result) {
+            Assessment assessment, AnalysisModality modality, Float score, Float probability) {
         AssessmentAnalysisResult row = new AssessmentAnalysisResult();
         row.setAssessment(assessment);
         row.setModality(modality);
-        row.setScore(result.score());
-        row.setProbability(result.probability());
+        row.setScore(score);
+        row.setProbability(probability);
         analysisResultRepository.save(row);
     }
 
@@ -174,28 +182,33 @@ public class AssessmentAnalysisService {
                 .toList();
         String explanation = assessment.getExplanationEncrypted() == null ? null
                 : encryptionService.decrypt(assessment.getExplanationEncrypted());
-        return new AssessmentResponse(assessment.getId(), assessment.getSession().getId(), assessment.getScore(),
+        return new AssessmentResponse(assessment.getId(), assessment.getSession().getId(),
+                assessment.getSession().getPathway(), assessment.getScore(),
                 assessment.getProbability(), assessment.getSeverity(), explanation, analyses,
                 assessment.getCompletedAt());
     }
 
-    private static int severityRank(Severity severity) {
-        return switch (severity) {
-            case LOW -> 0;
-            case MODERATE -> 1;
-            case HIGH -> 2;
-        };
+    private static Severity phq8Severity(int score) {
+        if (score <= 4) return Severity.MINIMAL;
+        if (score <= 9) return Severity.MILD;
+        if (score <= 14) return Severity.MODERATE;
+        if (score <= 19) return Severity.MODERATELY_SEVERE;
+        return Severity.SEVERE;
     }
 
     public record AssessmentResponse(
             Long id,
             Long sessionId,
+            SessionPathway pathway,
             Float score,
             Float probability,
             Severity severity,
             String explanation,
             List<AnalysisResponse> analyses,
             LocalDateTime completedAt) {
+    }
+
+    public record VoiceCompletionCheck(boolean crisisDetected, boolean crisisScreeningPerformed) {
     }
 
     public record AnalysisResponse(AnalysisModality modality, Float score, Float probability) {

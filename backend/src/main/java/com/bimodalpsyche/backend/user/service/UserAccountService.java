@@ -7,11 +7,11 @@ import com.bimodalpsyche.backend.auth.repository.OtpVerificationRepository;
 import com.bimodalpsyche.backend.auth.repository.RefreshTokenRepository;
 import com.bimodalpsyche.backend.auth.service.OtpService;
 import com.bimodalpsyche.backend.session.model.AssessmentSession;
-import com.bimodalpsyche.backend.session.model.AudioFile;
+import com.bimodalpsyche.backend.session.model.SessionAudioFile;
 import com.bimodalpsyche.backend.session.model.SessionTurn;
 import com.bimodalpsyche.backend.session.repository.AssessmentSessionRepository;
-import com.bimodalpsyche.backend.session.repository.AudioFileRepository;
 import com.bimodalpsyche.backend.session.repository.CrisisEventRepository;
+import com.bimodalpsyche.backend.session.repository.SessionAudioFileRepository;
 import com.bimodalpsyche.backend.session.repository.SessionTurnRepository;
 import com.bimodalpsyche.backend.session.repository.TurnAnalysisRepository;
 import com.bimodalpsyche.backend.session.service.AudioStorageService;
@@ -21,8 +21,6 @@ import com.bimodalpsyche.backend.user.model.EmploymentType;
 import com.bimodalpsyche.backend.user.model.Gender;
 import com.bimodalpsyche.backend.user.model.MaritalStatus;
 import com.bimodalpsyche.backend.user.model.User;
-import com.bimodalpsyche.backend.user.repository.FamilyHistoryRepository;
-import com.bimodalpsyche.backend.user.repository.MedicalHistoryRepository;
 import com.bimodalpsyche.backend.user.repository.UserRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -46,13 +44,11 @@ public class UserAccountService {
     private final OtpService otpService;
     private final AssessmentSessionRepository sessionRepository;
     private final SessionTurnRepository turnRepository;
-    private final AudioFileRepository audioFileRepository;
+    private final SessionAudioFileRepository sessionAudioFileRepository;
     private final TurnAnalysisRepository turnAnalysisRepository;
     private final CrisisEventRepository crisisEventRepository;
     private final AssessmentRepository assessmentRepository;
     private final AssessmentAnalysisResultRepository assessmentAnalysisResultRepository;
-    private final MedicalHistoryRepository medicalHistoryRepository;
-    private final FamilyHistoryRepository familyHistoryRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final OtpVerificationRepository otpVerificationRepository;
     private final AudioStorageService audioStorageService;
@@ -63,13 +59,11 @@ public class UserAccountService {
             OtpService otpService,
             AssessmentSessionRepository sessionRepository,
             SessionTurnRepository turnRepository,
-            AudioFileRepository audioFileRepository,
+            SessionAudioFileRepository sessionAudioFileRepository,
             TurnAnalysisRepository turnAnalysisRepository,
             CrisisEventRepository crisisEventRepository,
             AssessmentRepository assessmentRepository,
             AssessmentAnalysisResultRepository assessmentAnalysisResultRepository,
-            MedicalHistoryRepository medicalHistoryRepository,
-            FamilyHistoryRepository familyHistoryRepository,
             RefreshTokenRepository refreshTokenRepository,
             OtpVerificationRepository otpVerificationRepository,
             AudioStorageService audioStorageService) {
@@ -78,13 +72,11 @@ public class UserAccountService {
         this.otpService = otpService;
         this.sessionRepository = sessionRepository;
         this.turnRepository = turnRepository;
-        this.audioFileRepository = audioFileRepository;
+        this.sessionAudioFileRepository = sessionAudioFileRepository;
         this.turnAnalysisRepository = turnAnalysisRepository;
         this.crisisEventRepository = crisisEventRepository;
         this.assessmentRepository = assessmentRepository;
         this.assessmentAnalysisResultRepository = assessmentAnalysisResultRepository;
-        this.medicalHistoryRepository = medicalHistoryRepository;
-        this.familyHistoryRepository = familyHistoryRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.otpVerificationRepository = otpVerificationRepository;
         this.audioStorageService = audioStorageService;
@@ -102,10 +94,7 @@ public class UserAccountService {
         user.setLastName(trimToNull(request.getLastName()));
         user.setGender(request.getGender());
         user.setMaritalStatus(request.getMaritalStatus());
-        user.setJobTitle(trimToNull(request.getJobTitle()));
         user.setEmploymentType(request.getEmploymentType());
-        user.setPhoneNumber(trimToNull(request.getPhoneNumber()));
-        user.setWorkingHoursPerWeek(request.getWorkingHoursPerWeek());
         user.setDateOfBirth(request.getDateOfBirth());
         return ProfileResponse.from(userRepository.save(user));
     }
@@ -131,13 +120,14 @@ public class UserAccountService {
         List<AssessmentSession> sessions = sessionRepository.findAllByUser_Id(user.getId());
         List<Long> sessionIds = sessions.stream().map(AssessmentSession::getId).toList();
         List<SessionTurn> turns = new ArrayList<>();
-        List<AudioFile> audioFiles = new ArrayList<>();
 
         for (Long sessionId : sessionIds) {
             turns.addAll(turnRepository.findAllBySession_IdOrderByTurnNumberAsc(sessionId));
-            audioFiles.addAll(audioFileRepository.findAllByTurn_Session_IdOrderByTurn_TurnNumberAsc(sessionId));
             crisisEventRepository.deleteAllBySession_Id(sessionId);
         }
+        List<SessionAudioFile> audioFiles = sessionIds.isEmpty()
+                ? List.of()
+                : sessionAudioFileRepository.findAllBySession_IdIn(sessionIds);
 
         List<Long> turnIds = turns.stream().map(SessionTurn::getId).toList();
         List<Assessment> assessments = sessionIds.isEmpty()
@@ -149,15 +139,13 @@ public class UserAccountService {
             assessmentRepository.deleteAll(assessments);
         }
 
-        audioFileRepository.deleteAll(audioFiles);
+        sessionAudioFileRepository.deleteAll(audioFiles);
         if (!turnIds.isEmpty()) {
             turnAnalysisRepository.deleteAllByTurn_IdIn(turnIds);
             turnRepository.deleteAll(turns);
         }
         sessionRepository.deleteAll(sessions);
 
-        medicalHistoryRepository.findByUser(user).ifPresent(medicalHistoryRepository::delete);
-        familyHistoryRepository.findByUser(user).ifPresent(familyHistoryRepository::delete);
         refreshTokenRepository.deleteByUser(user);
         userRepository.delete(user);
 
@@ -221,18 +209,14 @@ public class UserAccountService {
             LocalDate dateOfBirth,
             Gender gender,
             MaritalStatus maritalStatus,
-            String jobTitle,
             EmploymentType employmentType,
-            String phoneNumber,
-            Integer workingHoursPerWeek,
             LocalDateTime createdAt,
             LocalDateTime updatedAt) {
         private static ProfileResponse from(User user) {
             return new ProfileResponse(
                     user.getId(), user.getEmail(), user.getFirstName(), user.getLastName(),
                     user.getDateOfBirth(), user.getGender(), user.getMaritalStatus(),
-                    user.getJobTitle(), user.getEmploymentType(), user.getPhoneNumber(),
-                    user.getWorkingHoursPerWeek(), user.getCreatedAt(), user.getUpdatedAt());
+                    user.getEmploymentType(), user.getCreatedAt(), user.getUpdatedAt());
         }
     }
 }

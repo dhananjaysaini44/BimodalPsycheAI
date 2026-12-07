@@ -12,7 +12,6 @@ import com.bimodalpsyche.backend.session.exception.QuestionVariantNotFoundExcept
 import com.bimodalpsyche.backend.session.exception.SessionNotFoundException;
 import com.bimodalpsyche.backend.session.service.AudioStorageService.InvalidAudioUploadException;
 import com.bimodalpsyche.backend.user.exception.UserAlreadyExistsException;
-import com.bimodalpsyche.backend.user.exception.HistoryRequiredException;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -49,11 +48,6 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(LegalConsentRequiredException.class)
     public ResponseEntity<String> handleLegalConsentRequiredException(LegalConsentRequiredException ex) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(ex.getMessage());
-    }
-
-    @ExceptionHandler(HistoryRequiredException.class)
-    public ResponseEntity<String> handleHistoryRequiredException(HistoryRequiredException ex) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(ex.getMessage());
     }
 
     @ExceptionHandler(InvalidOtpException.class)
