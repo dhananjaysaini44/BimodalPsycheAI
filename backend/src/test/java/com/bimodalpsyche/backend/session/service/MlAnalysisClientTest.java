@@ -44,7 +44,8 @@ class MlAnalysisClientTest {
         });
         server.start();
         try {
-            MlAnalysisClient client = new MlAnalysisClient("http://127.0.0.1:" + server.getAddress().getPort());
+            MlAnalysisClient client = new MlAnalysisClient(
+                    "http://127.0.0.1:" + server.getAddress().getPort(), java.time.Duration.ofSeconds(5));
 
             MlAnalysisClient.MultimodalAnalysisResult result =
                     client.analyzeMultimodal(new byte[]{1, 2, 3}, "session.wav");
@@ -88,7 +89,8 @@ class MlAnalysisClientTest {
         });
         server.start();
         try {
-            MlAnalysisClient client = new MlAnalysisClient("http://127.0.0.1:" + server.getAddress().getPort());
+            MlAnalysisClient client = new MlAnalysisClient(
+                    "http://127.0.0.1:" + server.getAddress().getPort(), java.time.Duration.ofSeconds(5));
 
             MlAnalysisClient.MultimodalAnalysisResult result =
                     client.analyzeMultimodal(new byte[]{1, 2, 3}, "session.wav", true);
@@ -115,7 +117,8 @@ class MlAnalysisClientTest {
         });
         server.start();
         try {
-            MlAnalysisClient client = new MlAnalysisClient("http://127.0.0.1:" + server.getAddress().getPort());
+            MlAnalysisClient client = new MlAnalysisClient(
+                    "http://127.0.0.1:" + server.getAddress().getPort(), java.time.Duration.ofSeconds(5));
 
             assertTrue(client.detectCrisis("I need immediate help."));
 

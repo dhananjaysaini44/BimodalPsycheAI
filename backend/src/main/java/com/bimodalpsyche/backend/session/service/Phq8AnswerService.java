@@ -62,6 +62,7 @@ public class Phq8AnswerService {
         }
 
         answerRepository.deleteAllBySession_Id(sessionId);
+        answerRepository.flush();
         List<Phq8Answer> answers = IntStream.range(0, request.answers().size())
                 .mapToObj(index -> {
                     Phq8Answer answer = new Phq8Answer();

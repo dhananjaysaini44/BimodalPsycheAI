@@ -51,6 +51,7 @@ Every session has exactly one required pathway (`VOICE` or `PHQ8`), which cannot
 - `JWT_SECRET` must be Base64-encoded key material of at least 256 bits. Provide it through the environment; do not commit it.
 - `ENCRYPTION_KEY` must be Base64-encoded 32-byte AES key material. Generate a unique key for the environment and keep it outside source control; encrypted session responses cannot be recovered if this key is lost.
 - `ML_ENGINE_BASE_URL` defaults to `http://localhost:8000`; point it at the ML service reachable by the backend.
+- `ML_MULTIMODAL_READ_TIMEOUT` defaults to `PT3M` (ISO-8601 duration) for CPU-based VOICE inference. The ML request runs outside the session database transaction; increase this timeout if the deployment's model latency requires it.
 - Configure `CORS_ALLOWED_ORIGINS` as a comma-separated list of trusted browser frontend origins.
 - `COOKIE_SECURE` defaults to `true`; use HTTPS and leave it enabled in production. For local HTTP-only development, it may be set to `false`.
 - `TERMS_VERSION` and `PRIVACY_POLICY_VERSION` default to `v1`.
@@ -67,9 +68,9 @@ Generate a development encryption key in PowerShell with:
 [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 ```
 
-### Database migrations
+### Database schema
 
-Hibernate's schema update does not reliably add values to an existing MySQL `ENUM` column and does not remove obsolete columns or tables. Apply checked-in SQL migrations explicitly when upgrading an existing database. Run `backend/db/migrations/20261204_add_session_pathways_phq8.sql` to add the required pathway column, encrypted PHQ-8 answer table, and PHQ-8 assessment enum values. This development migration clears existing session-related rows (turns, assessments, and crisis events) before making `pathway` non-null; user accounts remain. It does not remove encrypted audio files from `AUDIO_STORAGE_DIR`. Run `backend/db/migrations/20261205_drop_assessment_signals.sql` to drop the unused assessment-signals table and its data, then `backend/db/migrations/20261206_session_level_voice_audio.sql` to replace per-turn audio metadata with one session-level audio record. The latter drops existing per-turn audio metadata; encrypted clip files already on disk are not removed automatically. If not already applied, also run `backend/db/migrations/20261203_remove_history_and_profile_fields.sql` to permanently delete retired history records and profile columns. The session-abandon migration remains `backend/db/migrations/20261022_add_abandoned_session_status.sql`.
+The current MySQL database has already been updated for the supported VOICE and PHQ-8 pathways. Hibernate's `spring.jpa.hibernate.ddl-auto=update` creates or updates tables and columns from the current entities when the backend starts. No SQL migration runner or migration scripts are used. This project setup assumes the current database schema is the one that will be used; if deploying to a separate existing database, review its schema before switching the backend to it.
 
 ## Authentication and token behavior
 
@@ -799,6 +800,8 @@ Use separate sessions for VOICE and PHQ-8. A successful VOICE assessment require
 ### Run the complete local stack with Docker Compose
 
 Create a root-level `.env` file (it is git-ignored) with database credentials, distinct 32-byte Base64 `JWT_SECRET` and `ENCRYPTION_KEY` values, and SMTP credentials required for OTP email. Do not commit this file. For local HTTP development, Compose defaults `COOKIE_SECURE` to `false`; use HTTPS and set it to `true` outside local development.
+The model manifest and serialized model artifacts are checked into `ml-engine/models`. The ML Docker build verifies that the manifest and all referenced artifacts exist; if you intentionally regenerate the models, run `python ml-training/code/export_production_models.py` first.
+The backend uses the existing MySQL Docker volume. The schema was updated before removing the one-time migration tooling; keep that volume when restarting the stack. A new empty volume will be initialized by Hibernate from the current entities.
 
 From the repository root:
 

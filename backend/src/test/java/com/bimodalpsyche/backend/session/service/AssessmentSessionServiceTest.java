@@ -23,6 +23,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -40,6 +43,12 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 @ExtendWith(MockitoExtension.class)
 class AssessmentSessionServiceTest {
     private static final String EMAIL = "person@example.com";
+    private final TransactionOperations transactions = new TransactionOperations() {
+        @Override
+        public <T> T execute(TransactionCallback<T> action) {
+            return action.doInTransaction(org.mockito.Mockito.mock(TransactionStatus.class));
+        }
+    };
 
     @Mock
     private AssessmentSessionRepository sessionRepository;
@@ -78,6 +87,7 @@ class AssessmentSessionServiceTest {
         service = new AssessmentSessionService(sessionRepository, userRepository, sessionQuestionService,
                 questionBankVersionRepository, phq8AnswerRepository, sessionAudioFileRepository,
                 crisisEventRepository, assessmentAnalysisService, crisisEventService, crisisSafetyService,
+                transactions,
                 "v1", "v1");
     }
 
@@ -123,7 +133,7 @@ class AssessmentSessionServiceTest {
         session.setStatus(SessionStatus.IN_PROGRESS);
         session.setPathway(SessionPathway.VOICE);
         when(userRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(user));
-        when(sessionRepository.findByIdAndUser_Id(31L, user.getId())).thenReturn(Optional.of(session));
+        when(sessionRepository.findByIdAndUser_EmailForUpdate(31L, EMAIL)).thenReturn(Optional.of(session));
         when(sessionQuestionService.hasCompletedQuestionBank(session)).thenReturn(false);
 
         assertThrows(InvalidSessionStateException.class, () -> service.complete(31L, EMAIL));
@@ -138,7 +148,7 @@ class AssessmentSessionServiceTest {
         session.setStatus(SessionStatus.IN_PROGRESS);
         session.setPathway(SessionPathway.VOICE);
         when(userRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(user));
-        when(sessionRepository.findByIdAndUser_Id(31L, user.getId())).thenReturn(Optional.of(session));
+        when(sessionRepository.findByIdAndUser_EmailForUpdate(31L, EMAIL)).thenReturn(Optional.of(session));
         when(sessionQuestionService.hasCompletedQuestionBank(session)).thenReturn(true);
 
         assertThrows(InvalidSessionStateException.class, () -> service.complete(31L, EMAIL));
@@ -154,13 +164,13 @@ class AssessmentSessionServiceTest {
         CrisisResourceResponse resource =
                 new CrisisResourceResponse("Helpline", "Support", "123", null, "Test", "HELPLINE");
         when(userRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(user));
-        when(sessionRepository.findByIdAndUser_Id(31L, user.getId())).thenReturn(Optional.of(session));
+        when(sessionRepository.findByIdAndUser_EmailForUpdate(31L, EMAIL)).thenReturn(Optional.of(session));
         when(sessionQuestionService.hasCompletedQuestionBank(session)).thenReturn(true);
         when(sessionAudioFileRepository.findBySession_Id(31L)).thenReturn(Optional.of(new SessionAudioFile()));
         when(crisisEventRepository.existsBySession_IdAndDetectionType(
                 31L, CrisisEventService.VOICE_TRANSCRIPT_DETECTION_TYPE)).thenReturn(false);
-        when(assessmentAnalysisService.analyzeVoiceForCompletion(session, true))
-                .thenReturn(new AssessmentAnalysisService.VoiceCompletionCheck(true, true));
+        when(assessmentAnalysisService.analyzeVoiceForCompletion(31L, true))
+                .thenReturn(voiceCheck(true, true));
         when(crisisSafetyService.getActiveResources()).thenReturn(List.of(resource));
         when(crisisEventService.pauseForVoiceTranscript(31L, EMAIL, true)).thenReturn(SessionStatus.PAUSED);
 
@@ -180,13 +190,13 @@ class AssessmentSessionServiceTest {
         User user = eligibleUser();
         AssessmentSession session = voiceSession(SessionStatus.IN_PROGRESS);
         when(userRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(user));
-        when(sessionRepository.findByIdAndUser_Id(31L, user.getId())).thenReturn(Optional.of(session));
+        when(sessionRepository.findByIdAndUser_EmailForUpdate(31L, EMAIL)).thenReturn(Optional.of(session));
         when(sessionQuestionService.hasCompletedQuestionBank(session)).thenReturn(true);
         when(sessionAudioFileRepository.findBySession_Id(31L)).thenReturn(Optional.of(new SessionAudioFile()));
         when(crisisEventRepository.existsBySession_IdAndDetectionType(
                 31L, CrisisEventService.VOICE_TRANSCRIPT_DETECTION_TYPE)).thenReturn(false);
-        when(assessmentAnalysisService.analyzeVoiceForCompletion(session, true))
-                .thenReturn(new AssessmentAnalysisService.VoiceCompletionCheck(false, true));
+        when(assessmentAnalysisService.analyzeVoiceForCompletion(31L, true))
+                .thenReturn(voiceCheck(false, true));
         when(sessionRepository.saveAndFlush(session)).thenReturn(session);
 
         AssessmentSessionService.CompletionResponse response = service.complete(31L, EMAIL);
@@ -194,6 +204,7 @@ class AssessmentSessionServiceTest {
         assertEquals(SessionStatus.COMPLETED, response.status());
         assertEquals(false, response.crisisDetected());
         assertEquals(true, response.crisisScreeningPerformed());
+        verify(assessmentAnalysisService).saveVoiceAssessment(session, voiceCheck(false, true).analysisResult());
         verify(sessionRepository).saveAndFlush(session);
     }
 
@@ -202,12 +213,12 @@ class AssessmentSessionServiceTest {
         User user = eligibleUser();
         AssessmentSession session = voiceSession(SessionStatus.IN_PROGRESS);
         when(userRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(user));
-        when(sessionRepository.findByIdAndUser_Id(31L, user.getId())).thenReturn(Optional.of(session));
+        when(sessionRepository.findByIdAndUser_EmailForUpdate(31L, EMAIL)).thenReturn(Optional.of(session));
         when(sessionQuestionService.hasCompletedQuestionBank(session)).thenReturn(true);
         when(sessionAudioFileRepository.findBySession_Id(31L)).thenReturn(Optional.of(new SessionAudioFile()));
         when(crisisEventRepository.existsBySession_IdAndDetectionType(
                 31L, CrisisEventService.VOICE_TRANSCRIPT_DETECTION_TYPE)).thenReturn(false);
-        when(assessmentAnalysisService.analyzeVoiceForCompletion(session, true))
+        when(assessmentAnalysisService.analyzeVoiceForCompletion(31L, true))
                 .thenThrow(new MlAnalysisUnavailableException(
                         "No ASR transcript was available for crisis screening."));
 
@@ -221,13 +232,13 @@ class AssessmentSessionServiceTest {
         User user = eligibleUser();
         AssessmentSession session = voiceSession(SessionStatus.IN_PROGRESS);
         when(userRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(user));
-        when(sessionRepository.findByIdAndUser_Id(31L, user.getId())).thenReturn(Optional.of(session));
+        when(sessionRepository.findByIdAndUser_EmailForUpdate(31L, EMAIL)).thenReturn(Optional.of(session));
         when(sessionQuestionService.hasCompletedQuestionBank(session)).thenReturn(true);
         when(sessionAudioFileRepository.findBySession_Id(31L)).thenReturn(Optional.of(new SessionAudioFile()));
         when(crisisEventRepository.existsBySession_IdAndDetectionType(
                 31L, CrisisEventService.VOICE_TRANSCRIPT_DETECTION_TYPE)).thenReturn(true);
-        when(assessmentAnalysisService.analyzeVoiceForCompletion(session, false))
-                .thenReturn(new AssessmentAnalysisService.VoiceCompletionCheck(false, false));
+        when(assessmentAnalysisService.analyzeVoiceForCompletion(31L, false))
+                .thenReturn(voiceCheck(false, false));
         when(sessionRepository.saveAndFlush(session)).thenReturn(session);
 
         AssessmentSessionService.CompletionResponse response = service.complete(31L, EMAIL);
@@ -235,7 +246,7 @@ class AssessmentSessionServiceTest {
         assertEquals(SessionStatus.COMPLETED, response.status());
         assertEquals(false, response.crisisDetected());
         assertEquals(true, response.crisisScreeningPerformed());
-        verify(assessmentAnalysisService).analyzeVoiceForCompletion(session, false);
+        verify(assessmentAnalysisService).analyzeVoiceForCompletion(31L, false);
     }
 
     @Test
@@ -243,7 +254,7 @@ class AssessmentSessionServiceTest {
         User user = eligibleUser();
         AssessmentSession session = voiceSession(SessionStatus.PAUSED);
         when(userRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(user));
-        when(sessionRepository.findByIdAndUser_Id(31L, user.getId())).thenReturn(Optional.of(session));
+        when(sessionRepository.findByIdAndUser_EmailForUpdate(31L, EMAIL)).thenReturn(Optional.of(session));
         when(crisisEventRepository.existsBySession_IdAndResolvedAtIsNull(31L)).thenReturn(true);
 
         assertThrows(InvalidSessionStateException.class, () -> service.complete(31L, EMAIL));
@@ -287,5 +298,15 @@ class AssessmentSessionServiceTest {
         user.setPrivacyPolicyVersion("v1");
         user.setPrivacyPolicyAcceptedAt(LocalDateTime.now());
         return user;
+    }
+
+    private AssessmentAnalysisService.VoiceCompletionCheck voiceCheck(
+            boolean crisisDetected, boolean screeningPerformed) {
+        var result = new com.bimodalpsyche.backend.session.service.MlAnalysisClient.MultimodalAnalysisResult(
+                8f, 0.3f, "LOW", "screening result", 8f, 8f, false, "early_model",
+                "multimodal", "ok", java.util.Map.of(), null, null, "non-diagnostic",
+                crisisDetected, screeningPerformed);
+        return new AssessmentAnalysisService.VoiceCompletionCheck(
+                crisisDetected, screeningPerformed, result);
     }
 }

@@ -17,6 +17,7 @@ RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 
 COPY app ./app
 COPY data ./data
 COPY models ./models
+RUN python -c "import json, pathlib; root=pathlib.Path('/app/models'); manifest=json.loads((root/'manifest.json').read_text()); missing=[entry.get('file') for entry in manifest.get('models', {}).values() if not (root/entry.get('file', '')).is_file()]; assert not missing, f'Missing model artifacts {missing}; run python ml-training/code/export_production_models.py before building.'"
 
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

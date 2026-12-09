@@ -5,8 +5,10 @@ import com.bimodalpsyche.backend.assessment.repository.AssessmentRepository;
 import com.bimodalpsyche.backend.auth.service.OtpService;
 import com.bimodalpsyche.backend.auth.repository.OtpVerificationRepository;
 import com.bimodalpsyche.backend.auth.repository.RefreshTokenRepository;
+import com.bimodalpsyche.backend.session.model.AssessmentSession;
 import com.bimodalpsyche.backend.session.repository.AssessmentSessionRepository;
 import com.bimodalpsyche.backend.session.repository.CrisisEventRepository;
+import com.bimodalpsyche.backend.session.repository.Phq8AnswerRepository;
 import com.bimodalpsyche.backend.session.repository.SessionAudioFileRepository;
 import com.bimodalpsyche.backend.session.repository.SessionTurnRepository;
 import com.bimodalpsyche.backend.session.repository.TurnAnalysisRepository;
@@ -59,6 +61,8 @@ class UserAccountServiceTest {
     @Mock
     private CrisisEventRepository crisisEventRepository;
     @Mock
+    private Phq8AnswerRepository phq8AnswerRepository;
+    @Mock
     private AssessmentRepository assessmentRepository;
     @Mock
     private AssessmentAnalysisResultRepository assessmentAnalysisResultRepository;
@@ -76,6 +80,7 @@ class UserAccountServiceTest {
         service = new UserAccountService(
                 userRepository, passwordEncoder, otpService, sessionRepository, turnRepository,
                 sessionAudioFileRepository, turnAnalysisRepository, crisisEventRepository,
+                phq8AnswerRepository,
                 assessmentRepository, assessmentAnalysisResultRepository,
                 refreshTokenRepository, otpVerificationRepository, audioStorageService);
     }
@@ -140,5 +145,27 @@ class UserAccountServiceTest {
         verify(refreshTokenRepository).deleteByUser(user);
         verify(otpVerificationRepository).deleteByEmail(EMAIL);
         verify(userRepository).delete(user);
+    }
+
+    @Test
+    void accountDeletionRemovesPhq8AnswersBeforeDeletingSessions() {
+        User user = new User();
+        user.setId(17L);
+        user.setEmail(EMAIL);
+        user.setPassword("encoded-password");
+        AssessmentSession session = new AssessmentSession();
+        session.setId(42L);
+        when(userRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("correct", user.getPassword())).thenReturn(true);
+        when(sessionRepository.findAllByUser_Id(user.getId())).thenReturn(List.of(session));
+        when(turnRepository.findAllBySession_IdOrderByTurnNumberAsc(42L)).thenReturn(List.of());
+        when(sessionAudioFileRepository.findAllBySession_IdIn(List.of(42L))).thenReturn(List.of());
+        when(assessmentRepository.findAllBySession_IdIn(List.of(42L))).thenReturn(List.of());
+
+        service.deleteAccount(EMAIL, "correct", "123456");
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(phq8AnswerRepository, sessionRepository);
+        order.verify(phq8AnswerRepository).deleteAllBySession_IdIn(List.of(42L));
+        order.verify(sessionRepository).deleteAll(List.of(session));
     }
 }

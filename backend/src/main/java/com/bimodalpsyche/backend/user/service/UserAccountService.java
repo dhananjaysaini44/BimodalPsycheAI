@@ -11,6 +11,7 @@ import com.bimodalpsyche.backend.session.model.SessionAudioFile;
 import com.bimodalpsyche.backend.session.model.SessionTurn;
 import com.bimodalpsyche.backend.session.repository.AssessmentSessionRepository;
 import com.bimodalpsyche.backend.session.repository.CrisisEventRepository;
+import com.bimodalpsyche.backend.session.repository.Phq8AnswerRepository;
 import com.bimodalpsyche.backend.session.repository.SessionAudioFileRepository;
 import com.bimodalpsyche.backend.session.repository.SessionTurnRepository;
 import com.bimodalpsyche.backend.session.repository.TurnAnalysisRepository;
@@ -47,6 +48,7 @@ public class UserAccountService {
     private final SessionAudioFileRepository sessionAudioFileRepository;
     private final TurnAnalysisRepository turnAnalysisRepository;
     private final CrisisEventRepository crisisEventRepository;
+    private final Phq8AnswerRepository phq8AnswerRepository;
     private final AssessmentRepository assessmentRepository;
     private final AssessmentAnalysisResultRepository assessmentAnalysisResultRepository;
     private final RefreshTokenRepository refreshTokenRepository;
@@ -62,6 +64,7 @@ public class UserAccountService {
             SessionAudioFileRepository sessionAudioFileRepository,
             TurnAnalysisRepository turnAnalysisRepository,
             CrisisEventRepository crisisEventRepository,
+            Phq8AnswerRepository phq8AnswerRepository,
             AssessmentRepository assessmentRepository,
             AssessmentAnalysisResultRepository assessmentAnalysisResultRepository,
             RefreshTokenRepository refreshTokenRepository,
@@ -75,6 +78,7 @@ public class UserAccountService {
         this.sessionAudioFileRepository = sessionAudioFileRepository;
         this.turnAnalysisRepository = turnAnalysisRepository;
         this.crisisEventRepository = crisisEventRepository;
+        this.phq8AnswerRepository = phq8AnswerRepository;
         this.assessmentRepository = assessmentRepository;
         this.assessmentAnalysisResultRepository = assessmentAnalysisResultRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -128,6 +132,9 @@ public class UserAccountService {
         List<SessionAudioFile> audioFiles = sessionIds.isEmpty()
                 ? List.of()
                 : sessionAudioFileRepository.findAllBySession_IdIn(sessionIds);
+        if (!sessionIds.isEmpty()) {
+            phq8AnswerRepository.deleteAllBySession_IdIn(sessionIds);
+        }
 
         List<Long> turnIds = turns.stream().map(SessionTurn::getId).toList();
         List<Assessment> assessments = sessionIds.isEmpty()

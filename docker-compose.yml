@@ -1,6 +1,6 @@
 services:
   mysql:
-    image: mysql:8.4
+    image: vansh772004/bimodalpsyche-mysql:latest
     environment:
       MYSQL_DATABASE: bimodalpsyche
       MYSQL_USER: bimodalpsyche
@@ -37,6 +37,7 @@ services:
       start_period: 10m
 
   backend:
+    image: vansh772004/bimodalpsyche-backend:latest
     build:
       context: ./backend
     depends_on:
@@ -53,6 +54,7 @@ services:
       MAIL_USERNAME: ${MAIL_USERNAME:?Set MAIL_USERNAME in the root .env file}
       MAIL_PASSWORD: ${MAIL_PASSWORD:?Set MAIL_PASSWORD in the root .env file}
       ML_ENGINE_BASE_URL: http://ml-engine:8000
+      ML_MULTIMODAL_READ_TIMEOUT: ${ML_MULTIMODAL_READ_TIMEOUT:-PT3M}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       AUDIO_STORAGE_DIR: /app/data/audio

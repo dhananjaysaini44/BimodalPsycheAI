@@ -6,6 +6,7 @@ import com.bimodalpsyche.backend.session.exception.SessionNotFoundException;
 import com.bimodalpsyche.backend.session.model.AssessmentSession;
 import com.bimodalpsyche.backend.session.repository.AssessmentSessionRepository;
 import com.bimodalpsyche.backend.session.repository.CrisisEventRepository;
+import com.bimodalpsyche.backend.session.repository.Phq8AnswerRepository;
 import com.bimodalpsyche.backend.session.repository.SessionAudioFileRepository;
 import com.bimodalpsyche.backend.session.repository.SessionTurnRepository;
 import com.bimodalpsyche.backend.session.repository.TurnAnalysisRepository;
@@ -30,6 +31,7 @@ class SessionDeletionServiceTest {
     @Mock private SessionAudioFileRepository sessionAudioFileRepository;
     @Mock private TurnAnalysisRepository turnAnalysisRepository;
     @Mock private CrisisEventRepository crisisEventRepository;
+    @Mock private Phq8AnswerRepository phq8AnswerRepository;
     @Mock private AssessmentRepository assessmentRepository;
     @Mock private AssessmentAnalysisResultRepository analysisResultRepository;
     @Mock private AudioStorageService audioStorageService;
@@ -39,7 +41,7 @@ class SessionDeletionServiceTest {
     @BeforeEach
     void setUp() {
         service = new SessionDeletionService(sessionRepository, turnRepository, sessionAudioFileRepository,
-                turnAnalysisRepository, crisisEventRepository, assessmentRepository,
+                turnAnalysisRepository, crisisEventRepository, phq8AnswerRepository, assessmentRepository,
                 analysisResultRepository, audioStorageService);
     }
 
@@ -55,6 +57,7 @@ class SessionDeletionServiceTest {
         service.delete(42L, "person@example.com");
 
         verify(crisisEventRepository).deleteAllBySession_Id(42L);
+        verify(phq8AnswerRepository).deleteAllBySession_Id(42L);
         verify(sessionAudioFileRepository).findBySession_Id(42L);
         verify(sessionRepository).delete(session);
         verify(audioStorageService).deleteSessionAudio(42L);

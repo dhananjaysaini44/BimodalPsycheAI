@@ -87,10 +87,9 @@ public class AssessmentAnalysisService {
         throw new InvalidSessionStateException("The session has no supported assessment pathway.");
     }
 
-    @Transactional
     public VoiceCompletionCheck analyzeVoiceForCompletion(
-            AssessmentSession session, boolean includeCrisisSignal) {
-        SessionAudioFile audioFile = sessionAudioFileRepository.findBySession_Id(session.getId())
+            Long sessionId, boolean includeCrisisSignal) {
+        SessionAudioFile audioFile = sessionAudioFileRepository.findBySession_Id(sessionId)
                 .orElseThrow(() -> new InvalidSessionStateException(
                         "The voice session has no interview audio."));
 
@@ -104,7 +103,7 @@ public class AssessmentAnalysisService {
         MlAnalysisClient.MultimodalAnalysisResult result;
         try {
             result = mlAnalysisClient.analyzeMultimodal(
-                    interviewAudio, "session-" + session.getId() + ".wav", includeCrisisSignal);
+                    interviewAudio, "session-" + sessionId + ".wav", includeCrisisSignal);
         } catch (MlAnalysisUnavailableException ex) {
             throw ex;
         } catch (RuntimeException ex) {
@@ -123,14 +122,19 @@ public class AssessmentAnalysisService {
                     "No ASR transcript was available for crisis screening. Completion was not finalized and no assessment was saved.");
         }
         if (crisisDetected) {
-            return new VoiceCompletionCheck(true, true);
+            return new VoiceCompletionCheck(true, true, result);
         }
 
+        return new VoiceCompletionCheck(false, crisisScreeningPerformed, result);
+    }
+
+    @Transactional
+    public void saveVoiceAssessment(
+            AssessmentSession session, MlAnalysisClient.MultimodalAnalysisResult result) {
         Assessment assessment = saveAssessment(session, result.score(), result.probability(),
                 result.severityValue(), result.explanation());
         saveAnalysisResult(assessment, AnalysisModality.FUSION, result.score(), result.probability());
         analysisResultRepository.flush();
-        return new VoiceCompletionCheck(false, crisisScreeningPerformed);
     }
 
     private AssessmentResponse analyzePhq8AndSave(AssessmentSession session) {
@@ -208,7 +212,10 @@ public class AssessmentAnalysisService {
             LocalDateTime completedAt) {
     }
 
-    public record VoiceCompletionCheck(boolean crisisDetected, boolean crisisScreeningPerformed) {
+    public record VoiceCompletionCheck(
+            boolean crisisDetected,
+            boolean crisisScreeningPerformed,
+            MlAnalysisClient.MultimodalAnalysisResult analysisResult) {
     }
 
     public record AnalysisResponse(AnalysisModality modality, Float score, Float probability) {

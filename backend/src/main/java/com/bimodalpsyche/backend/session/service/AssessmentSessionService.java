@@ -22,6 +22,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -45,6 +46,7 @@ public class AssessmentSessionService {
     private final CrisisSafetyService crisisSafetyService;
     private final String termsVersion;
     private final String privacyPolicyVersion;
+    private final TransactionOperations transactions;
 
     public AssessmentSessionService(
             AssessmentSessionRepository sessionRepository,
@@ -57,6 +59,7 @@ public class AssessmentSessionService {
             AssessmentAnalysisService assessmentAnalysisService,
             CrisisEventService crisisEventService,
             CrisisSafetyService crisisSafetyService,
+            TransactionOperations transactions,
             @Value("${app.legal.terms-version}") String termsVersion,
             @Value("${app.legal.privacy-policy-version}") String privacyPolicyVersion) {
         this.sessionRepository = sessionRepository;
@@ -69,6 +72,7 @@ public class AssessmentSessionService {
         this.assessmentAnalysisService = assessmentAnalysisService;
         this.crisisEventService = crisisEventService;
         this.crisisSafetyService = crisisSafetyService;
+        this.transactions = transactions;
         this.termsVersion = termsVersion;
         this.privacyPolicyVersion = privacyPolicyVersion;
     }
@@ -151,12 +155,79 @@ public class AssessmentSessionService {
         return SessionResponse.from(sessionRepository.saveAndFlush(session));
     }
 
-    @Transactional
     public CompletionResponse complete(Long sessionId, String email) {
-        User user = lockUser(email);
-        AssessmentSession session = getOwnedSession(sessionId, user.getId())
-                .orElseThrow(() -> new SessionNotFoundException("Session not found"));
+        CompletionPreparation preparation = transactions.execute(
+                status -> prepareCompletion(sessionId, email));
+        if (preparation == null) {
+            throw new IllegalStateException("Session completion preparation returned no result.");
+        }
 
+        AssessmentAnalysisService.VoiceCompletionCheck voiceCheck =
+                preparation.pathway() == SessionPathway.VOICE
+                        ? assessmentAnalysisService.analyzeVoiceForCompletion(
+                                sessionId, !preparation.previouslyFlagged())
+                        : null;
+
+        CompletionResponse response = transactions.execute(
+                status -> finalizeCompletion(sessionId, email, preparation, voiceCheck));
+        if (response == null) {
+            throw new IllegalStateException("Session completion returned no result.");
+        }
+        return response;
+    }
+
+    private CompletionPreparation prepareCompletion(Long sessionId, String email) {
+        lockUser(email);
+        AssessmentSession session = sessionRepository.findByIdAndUser_EmailForUpdate(sessionId, email)
+                .orElseThrow(() -> new SessionNotFoundException("Session not found"));
+        validateCompletion(session, sessionId);
+        boolean previouslyFlagged = session.getPathway() == SessionPathway.VOICE
+                && crisisEventRepository.existsBySession_IdAndDetectionType(
+                        sessionId, CrisisEventService.VOICE_TRANSCRIPT_DETECTION_TYPE);
+        return new CompletionPreparation(session.getPathway(), previouslyFlagged);
+    }
+
+    private CompletionResponse finalizeCompletion(
+            Long sessionId,
+            String email,
+            CompletionPreparation preparation,
+            AssessmentAnalysisService.VoiceCompletionCheck voiceCheck) {
+        lockUser(email);
+        AssessmentSession session = sessionRepository.findByIdAndUser_EmailForUpdate(sessionId, email)
+                .orElseThrow(() -> new SessionNotFoundException("Session not found"));
+        validateCompletion(session, sessionId);
+        if (session.getPathway() != preparation.pathway()) {
+            throw new InvalidSessionStateException("The session pathway changed during completion.");
+        }
+
+        boolean crisisScreeningPerformed = false;
+        if (session.getPathway() == SessionPathway.VOICE) {
+            if (voiceCheck == null) {
+                throw new IllegalStateException("VOICE completion requires an analysis result.");
+            }
+            crisisScreeningPerformed = preparation.previouslyFlagged()
+                    || voiceCheck.crisisScreeningPerformed();
+            if (voiceCheck.crisisDetected()) {
+                List<CrisisResourceResponse> resources = crisisSafetyService.getActiveResources();
+                SessionStatus status = crisisEventService.pauseForVoiceTranscript(
+                        sessionId, email, !resources.isEmpty());
+                session.setStatus(status);
+                return CompletionResponse.from(
+                        session, true, true, CrisisSafetyService.CRISIS_GUIDANCE, resources);
+            }
+            assessmentAnalysisService.saveVoiceAssessment(session, voiceCheck.analysisResult());
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        session.setStatus(SessionStatus.COMPLETED);
+        session.setCompletedAt(now);
+        session.setLastActivityAt(now);
+        sessionRepository.saveAndFlush(session);
+        return CompletionResponse.from(
+                session, false, crisisScreeningPerformed, null, List.of());
+    }
+
+    private void validateCompletion(AssessmentSession session, Long sessionId) {
         if (session.getStatus() != SessionStatus.IN_PROGRESS && session.getStatus() != SessionStatus.PAUSED) {
             throw new InvalidSessionStateException("Only an in-progress session can be completed.");
         }
@@ -181,31 +252,9 @@ public class AssessmentSessionService {
             throw new InvalidSessionStateException(
                     "Upload the complete interview audio before completing the session.");
         }
+    }
 
-        boolean crisisScreeningPerformed = false;
-        if (session.getPathway() == SessionPathway.VOICE) {
-            boolean previouslyFlagged = crisisEventRepository.existsBySession_IdAndDetectionType(
-                    sessionId, CrisisEventService.VOICE_TRANSCRIPT_DETECTION_TYPE);
-            AssessmentAnalysisService.VoiceCompletionCheck voiceCheck =
-                    assessmentAnalysisService.analyzeVoiceForCompletion(session, !previouslyFlagged);
-            crisisScreeningPerformed = previouslyFlagged || voiceCheck.crisisScreeningPerformed();
-            if (voiceCheck.crisisDetected()) {
-                List<CrisisResourceResponse> resources = crisisSafetyService.getActiveResources();
-                SessionStatus status = crisisEventService.pauseForVoiceTranscript(
-                        sessionId, email, !resources.isEmpty());
-                session.setStatus(status);
-                return CompletionResponse.from(
-                        session, true, true, CrisisSafetyService.CRISIS_GUIDANCE, resources);
-            }
-        }
-
-        LocalDateTime now = LocalDateTime.now();
-        session.setStatus(SessionStatus.COMPLETED);
-        session.setCompletedAt(now);
-        session.setLastActivityAt(now);
-        sessionRepository.saveAndFlush(session);
-        return CompletionResponse.from(
-                session, false, crisisScreeningPerformed, null, List.of());
+    private record CompletionPreparation(SessionPathway pathway, boolean previouslyFlagged) {
     }
 
     @Transactional

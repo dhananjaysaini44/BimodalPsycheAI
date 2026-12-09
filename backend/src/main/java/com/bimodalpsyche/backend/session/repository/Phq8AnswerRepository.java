@@ -11,4 +11,6 @@ public interface Phq8AnswerRepository extends JpaRepository<Phq8Answer, Long> {
     long countBySession_Id(Long sessionId);
 
     void deleteAllBySession_Id(Long sessionId);
+
+    void deleteAllBySession_IdIn(List<Long> sessionIds);
 }

@@ -25,13 +25,15 @@ import java.util.Map;
 public class MlAnalysisClient {
     private final RestClient multimodalRestClient;
 
-    public MlAnalysisClient(@Value("${app.ml.base-url:http://localhost:8000}") String baseUrl) {
+    public MlAnalysisClient(
+            @Value("${app.ml.base-url:http://localhost:8000}") String baseUrl,
+            @Value("${app.ml.multimodal-read-timeout:PT3M}") Duration multimodalReadTimeout) {
         JdkClientHttpRequestFactory multimodalRequestFactory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder()
                         .version(HttpClient.Version.HTTP_1_1)
                         .connectTimeout(Duration.ofSeconds(3))
                         .build());
-        multimodalRequestFactory.setReadTimeout(Duration.ofMinutes(2));
+        multimodalRequestFactory.setReadTimeout(multimodalReadTimeout);
         this.multimodalRestClient = RestClient.builder()
                 .baseUrl(baseUrl)
                 .requestFactory(multimodalRequestFactory)

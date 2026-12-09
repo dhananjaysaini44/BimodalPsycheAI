@@ -9,6 +9,7 @@ import com.bimodalpsyche.backend.session.model.SessionAudioFile;
 import com.bimodalpsyche.backend.session.model.SessionTurn;
 import com.bimodalpsyche.backend.session.repository.AssessmentSessionRepository;
 import com.bimodalpsyche.backend.session.repository.CrisisEventRepository;
+import com.bimodalpsyche.backend.session.repository.Phq8AnswerRepository;
 import com.bimodalpsyche.backend.session.repository.SessionAudioFileRepository;
 import com.bimodalpsyche.backend.session.repository.SessionTurnRepository;
 import com.bimodalpsyche.backend.session.repository.TurnAnalysisRepository;
@@ -28,6 +29,7 @@ public class SessionDeletionService {
     private final SessionAudioFileRepository sessionAudioFileRepository;
     private final TurnAnalysisRepository turnAnalysisRepository;
     private final CrisisEventRepository crisisEventRepository;
+    private final Phq8AnswerRepository phq8AnswerRepository;
     private final AssessmentRepository assessmentRepository;
     private final AssessmentAnalysisResultRepository analysisResultRepository;
     private final AudioStorageService audioStorageService;
@@ -38,6 +40,7 @@ public class SessionDeletionService {
             SessionAudioFileRepository sessionAudioFileRepository,
             TurnAnalysisRepository turnAnalysisRepository,
             CrisisEventRepository crisisEventRepository,
+            Phq8AnswerRepository phq8AnswerRepository,
             AssessmentRepository assessmentRepository,
             AssessmentAnalysisResultRepository analysisResultRepository,
             AudioStorageService audioStorageService) {
@@ -46,6 +49,7 @@ public class SessionDeletionService {
         this.sessionAudioFileRepository = sessionAudioFileRepository;
         this.turnAnalysisRepository = turnAnalysisRepository;
         this.crisisEventRepository = crisisEventRepository;
+        this.phq8AnswerRepository = phq8AnswerRepository;
         this.assessmentRepository = assessmentRepository;
         this.analysisResultRepository = analysisResultRepository;
         this.audioStorageService = audioStorageService;
@@ -62,6 +66,7 @@ public class SessionDeletionService {
         List<Long> assessmentIds = assessments.stream().map(Assessment::getId).toList();
 
         crisisEventRepository.deleteAllBySession_Id(sessionId);
+        phq8AnswerRepository.deleteAllBySession_Id(sessionId);
         if (!assessmentIds.isEmpty()) {
             analysisResultRepository.deleteAllByAssessment_IdIn(assessmentIds);
             assessmentRepository.deleteAll(assessments);

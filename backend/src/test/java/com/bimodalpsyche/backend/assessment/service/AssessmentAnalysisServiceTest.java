@@ -63,7 +63,7 @@ class AssessmentAnalysisServiceTest {
     }
 
     @Test
-    void voicePathwayRequestsCrisisSignalAndSavesAssessmentOnlyWhenNotFlagged() {
+    void voicePathwayRequestsCrisisSignalWithoutPersistingInsideInferenceCall() {
         AssessmentSession session = inProgressVoiceSession();
         SessionAudioFile audioFile = new SessionAudioFile();
         audioFile.setStoragePath("21/session-audio.enc");
@@ -75,18 +75,32 @@ class AssessmentAnalysisServiceTest {
         when(sessionAudioFileRepository.findBySession_Id(21L)).thenReturn(Optional.of(audioFile));
         when(audioStorageService.read("21/session-audio.enc")).thenReturn(new byte[]{1, 2, 3});
         when(mlAnalysisClient.analyzeMultimodal(any(byte[].class), any(), eq(true))).thenReturn(result);
+
+        AssessmentAnalysisService.VoiceCompletionCheck resultState =
+                service.analyzeVoiceForCompletion(21L, true);
+
+        assertEquals(false, resultState.crisisDetected());
+        assertEquals(true, resultState.crisisScreeningPerformed());
+        assertEquals(result, resultState.analysisResult());
+        verify(audioStorageService).read("21/session-audio.enc");
+        verify(mlAnalysisClient).analyzeMultimodal(any(byte[].class), any(), eq(true));
+        verify(assessmentRepository, never()).saveAndFlush(any(Assessment.class));
+    }
+
+    @Test
+    void persistsVoiceAssessmentOnlyWhenFinalizationRequestsIt() {
+        AssessmentSession session = inProgressVoiceSession();
+        MlAnalysisClient.MultimodalAnalysisResult result = new MlAnalysisClient.MultimodalAnalysisResult(
+                8f, 0.3f, "LOW", "screening result", 8f, 8f, false, "early_model",
+                "multimodal", "ok", Map.of(), null, null, "non-diagnostic", false, true);
         when(assessmentRepository.saveAndFlush(any(Assessment.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         when(encryptionService.encrypt("screening result")).thenReturn("encrypted-result");
 
-        AssessmentAnalysisService.VoiceCompletionCheck resultState =
-                service.analyzeVoiceForCompletion(session, true);
+        service.saveVoiceAssessment(session, result);
 
-        assertEquals(false, resultState.crisisDetected());
-        assertEquals(true, resultState.crisisScreeningPerformed());
-        verify(audioStorageService).read("21/session-audio.enc");
-        verify(mlAnalysisClient).analyzeMultimodal(any(byte[].class), any(), eq(true));
         verify(assessmentRepository).saveAndFlush(any(Assessment.class));
+        verify(analysisResultRepository).save(any());
     }
 
     @Test
@@ -103,7 +117,7 @@ class AssessmentAnalysisServiceTest {
         when(mlAnalysisClient.analyzeMultimodal(any(byte[].class), any(), eq(true))).thenReturn(result);
 
         AssessmentAnalysisService.VoiceCompletionCheck resultState =
-                service.analyzeVoiceForCompletion(session, true);
+                service.analyzeVoiceForCompletion(21L, true);
 
         assertEquals(true, resultState.crisisDetected());
         assertEquals(true, resultState.crisisScreeningPerformed());
@@ -125,7 +139,7 @@ class AssessmentAnalysisServiceTest {
         when(mlAnalysisClient.analyzeMultimodal(any(byte[].class), any(), eq(true))).thenReturn(result);
 
         assertThrows(MlAnalysisUnavailableException.class,
-                () -> service.analyzeVoiceForCompletion(session, true));
+                () -> service.analyzeVoiceForCompletion(21L, true));
 
         verify(assessmentRepository, never()).saveAndFlush(any(Assessment.class));
         verify(analysisResultRepository, never()).save(any());
