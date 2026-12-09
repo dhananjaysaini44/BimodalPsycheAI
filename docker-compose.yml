@@ -1,14 +1,69 @@
-version: "3.8"
 services:
-  backend:
-    build: ./backend
+  mysql:
+    image: vansh772004/bimodalpsyche-mysql:latest
+    environment:
+      MYSQL_DATABASE: bimodalpsyche
+      MYSQL_USER: bimodalpsyche
+      MYSQL_PASSWORD: ${MYSQLPASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
     ports:
-      - "5000:5000"
-    env_file: ./backend/.env
-    depends_on:
-      - ml-engine
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
 
   ml-engine:
-    build: ./ml-engine
+    build:
+      context: ./ml-engine
+    environment:
+      HF_HOME: /opt/huggingface
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${ML_ENGINE_PORT:-8000}:8000"
+    volumes:
+      - ml-model-cache:/opt/huggingface
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import json, urllib.request; data=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=10)); assert data.get('is_ready')"
+      interval: 30s
+      timeout: 15s
+      retries: 6
+      start_period: 10m
+
+  backend:
+    image: vansh772004/bimodalpsyche-backend:latest
+    build:
+      context: ./backend
+    depends_on:
+      mysql:
+        condition: service_healthy
+      ml-engine:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/bimodalpsyche
+      MYSQLUSER: ${MYSQLUSER:-bimodalpsyche}
+      MYSQLPASSWORD: ${MYSQLPASSWORD:?Set MYSQLPASSWORD in the root .env file}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the root .env file}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in the root .env file}
+      MAIL_USERNAME: ${MAIL_USERNAME:?Set MAIL_USERNAME in the root .env file}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:?Set MAIL_PASSWORD in the root .env file}
+      ML_ENGINE_BASE_URL: http://ml-engine:8000
+      ML_MULTIMODAL_READ_TIMEOUT: ${ML_MULTIMODAL_READ_TIMEOUT:-PT3M}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      AUDIO_STORAGE_DIR: /app/data/audio
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+    volumes:
+      - session-audio:/app/data/audio
+
+volumes:
+  mysql-data:
+  ml-model-cache:
+  session-audio:

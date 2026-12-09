@@ -146,6 +146,8 @@ def test_k1_zero_nan_and_k3_dynamic_routing(client: TestClient) -> None:
     assert "early_logreg__whole_median" in j_k1["model_variant"]
     assert 0.0 <= j_k1["display_score"] <= 24.0
     assert "not a clinical diagnosis" in j_k1["disclaimer"].lower()
+    assert "crisis_detected" not in j_k1
+    assert "crisis_screening_performed" not in j_k1
 
     long_text = " ".join(["I felt exhausted and struggled to focus during the week."] * 75)
     r_k3 = client.post(
@@ -158,7 +160,61 @@ def test_k1_zero_nan_and_k3_dynamic_routing(client: TestClient) -> None:
     assert "early_logreg__concat_mean" in j_k3["model_variant"]
 
 
-def test_multimodal_422_guardrails_and_fallbacks(client: TestClient) -> None:
+@pytest.mark.parametrize(
+    ("transcript", "expected_signal"),
+    [
+        ("I have been thinking about suicide.", True),
+        ("I had a normal week at work.", False),
+    ],
+)
+def test_multimodal_crisis_signal_checks_asr_without_returning_transcript(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    transcript: str,
+    expected_signal: bool,
+) -> None:
+    monkeypatch.setattr(
+        "app.services.fusion_service._transcribe_audio",
+        lambda *_args: transcript,
+    )
+    wav = _make_wav_bytes(duration_sec=1.5, silent=False)
+
+    response = client.post(
+        "/fusion/multimodal",
+        files={"file": ("voice.wav", wav, "audio/wav")},
+        data={"include_crisis_signal": "true"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["crisis_detected"] is expected_signal
+    assert body["crisis_screening_performed"] is True
+    assert "transcript" not in body
+    assert transcript not in response.text
+
+
+def test_multimodal_crisis_signal_does_not_screen_provided_text(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/fusion/multimodal",
+        data={
+            "text": "I have been thinking about suicide.",
+            "typed_response": "true",
+            "include_crisis_signal": "true",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["crisis_detected"] is False
+    assert body["crisis_screening_performed"] is False
+
+
+def test_multimodal_422_guardrails_and_fallbacks(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Mismatched participant_id -> 422
     r_pid = client.post(
         "/fusion/multimodal",
@@ -193,11 +249,15 @@ def test_multimodal_422_guardrails_and_fallbacks(client: TestClient) -> None:
     hum = 0.02 * np.sin(2.0 * np.pi * 60.0 * t)
     buf = io.BytesIO()
     sf.write(buf, hum, 16000, format="WAV", subtype="PCM_16")
+    monkeypatch.setattr("app.services.fusion_service._transcribe_audio", lambda *_args: "")
     r_asr_empty = client.post(
         "/fusion/multimodal",
         files={"file": ("hum.wav", buf.getvalue(), "audio/wav")},
+        data={"include_crisis_signal": "true"},
     )
     assert r_asr_empty.status_code == 200
     j_ae = r_asr_empty.json()
     assert j_ae["modality_used"] == "audio_only"
     assert "low_confidence" in j_ae["quality_status"]
+    assert j_ae["crisis_detected"] is False
+    assert j_ae["crisis_screening_performed"] is False

@@ -8,13 +8,16 @@ import com.bimodalpsyche.backend.question.repository.QuestionVariantRepository;
 import com.bimodalpsyche.backend.session.exception.InvalidSessionStateException;
 import com.bimodalpsyche.backend.session.exception.SessionNotFoundException;
 import com.bimodalpsyche.backend.session.model.AssessmentSession;
+import com.bimodalpsyche.backend.session.model.ResponseType;
 import com.bimodalpsyche.backend.session.model.SessionStatus;
+import com.bimodalpsyche.backend.session.model.SessionPathway;
 import com.bimodalpsyche.backend.session.model.SessionTurn;
 import com.bimodalpsyche.backend.session.repository.AssessmentSessionRepository;
 import com.bimodalpsyche.backend.session.repository.SessionTurnRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -42,6 +45,7 @@ public class SessionQuestionService {
     @Transactional(readOnly = true)
     public NextQuestionResponse getNextQuestion(Long sessionId, String email) {
         AssessmentSession session = getOwnedSession(sessionId, email);
+        requireQuestionBankPathway(session);
         if (session.getStatus() != SessionStatus.IN_PROGRESS && session.getStatus() != SessionStatus.PAUSED) {
             throw new InvalidSessionStateException("Questions are only available for unfinished sessions.");
         }
@@ -51,8 +55,36 @@ public class SessionQuestionService {
         return nextQuestion(session, turnRepository.findAllBySession_IdOrderByTurnNumberAsc(sessionId));
     }
 
+    @Transactional
+    public AnsweredQuestionResponse answerQuestion(Long sessionId, String email, Long questionVariantId) {
+        AssessmentSession session = sessionRepository.findByIdAndUser_EmailForUpdate(sessionId, email)
+                .orElseThrow(() -> new SessionNotFoundException("Session not found"));
+        if (session.getStatus() != SessionStatus.IN_PROGRESS) {
+            throw new InvalidSessionStateException("Questions can only be answered in an in-progress session.");
+        }
+
+        QuestionVariant question = requireExpectedQuestion(session, questionVariantId);
+        LocalDateTime now = LocalDateTime.now();
+        SessionTurn turn = new SessionTurn();
+        turn.setSession(session);
+        turn.setTurnNumber(session.getCurrentTurnNumber() + 1);
+        turn.setQuestionVariant(question);
+        turn.setQuestionTextSnapshot(question.getQuestionText());
+        turn.setResponseType(ResponseType.AUDIO);
+        turn = turnRepository.saveAndFlush(turn);
+
+        session.setCurrentTurnNumber(turn.getTurnNumber());
+        session.setCurrentQuestionVariant(question);
+        session.setLastActivityAt(now);
+        sessionRepository.save(session);
+
+        return new AnsweredQuestionResponse(
+                turn.getId(), turn.getTurnNumber(), question.getId(), question.getTheme().getThemeCode(), now);
+    }
+
     @Transactional(readOnly = true)
     public QuestionVariant requireExpectedQuestion(AssessmentSession session, Long questionVariantId) {
+        requireQuestionBankPathway(session);
         List<SessionTurn> turns = turnRepository.findAllBySession_IdOrderByTurnNumberAsc(session.getId());
         NextQuestionResponse expected = nextQuestion(session, turns);
         if (expected.question() == null || !expected.question().id().equals(questionVariantId)) {
@@ -134,7 +166,21 @@ public class SessionQuestionService {
                 .orElseThrow(() -> new SessionNotFoundException("Session not found"));
     }
 
+    private void requireQuestionBankPathway(AssessmentSession session) {
+        if (session.getPathway() != SessionPathway.VOICE) {
+            throw new InvalidSessionStateException("Question-bank prompts are only used in the voice pathway.");
+        }
+    }
+
     public record NextQuestionResponse(boolean available, boolean conversationComplete, QuestionResponse question) {
+    }
+
+    public record AnsweredQuestionResponse(
+            Long turnId,
+            int turnNumber,
+            Long questionVariantId,
+            String themeCode,
+            LocalDateTime answeredAt) {
     }
 
     public record QuestionResponse(

@@ -24,7 +24,11 @@ def fuse_scores(request: BackendFusionRequest) -> ModelAnalysisResult:
     return fuse_late_scores(request)
 
 
-@router.post("/multimodal", response_model=MultimodalFusionResponse)
+@router.post(
+    "/multimodal",
+    response_model=MultimodalFusionResponse,
+    response_model_exclude_unset=True,
+)
 async def fuse_multimodal(
     file: Optional[UploadFile] = File(None),
     text: Optional[str] = Form(None),
@@ -34,6 +38,7 @@ async def fuse_multimodal(
     expected_participant_id: Optional[str] = Form(None),
     expected_response_id: Optional[str] = Form(None),
     use_late_fallback: bool = Form(False),
+    include_crisis_signal: bool = Form(False),
     prompt: Optional[str] = Form(None),
     phq8_answers: Optional[str] = Form(None),
 ) -> MultimodalFusionResponse:
@@ -94,6 +99,7 @@ async def fuse_multimodal(
             participant_id=participant_id,
             response_id=response_id,
             use_late_fallback=use_late_fallback,
+            include_crisis_signal=include_crisis_signal,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
