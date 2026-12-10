@@ -1,6 +1,6 @@
 services:
   mysql:
-    image: vansh772004/bimodalpsyche-mysql:latest
+    image: mysql:8.4
     environment:
       MYSQL_DATABASE: bimodalpsyche
       MYSQL_USER: bimodalpsyche
@@ -37,7 +37,6 @@ services:
       start_period: 10m
 
   backend:
-    image: vansh772004/bimodalpsyche-backend:latest
     build:
       context: ./backend
     depends_on:
