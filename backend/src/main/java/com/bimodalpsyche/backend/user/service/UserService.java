@@ -66,10 +66,7 @@ public class UserService implements UserDetailsService {
         user.setDateOfBirth(registerRequest.getDateOfBirth());
         user.setGender(registerRequest.getGender());
         user.setMaritalStatus(registerRequest.getMaritalStatus());
-        user.setJobTitle(registerRequest.getJobTitle());
         user.setEmploymentType(registerRequest.getEmploymentType());
-        user.setPhoneNumber(registerRequest.getPhoneNumber());
-        user.setWorkingHoursPerWeek(registerRequest.getWorkingHoursPerWeek());
 
         LocalDateTime consentAcceptedAt = LocalDateTime.now();
         user.setConsentAcceptedAt(consentAcceptedAt);
@@ -80,9 +77,6 @@ public class UserService implements UserDetailsService {
 
         user.setEmailVerified(true);
         user.setRole(Role.ROLE_USER);
-
-        user.setMedicalProfileCompleted(false);
-        user.setFamilyHistoryCompleted(false);
 
         userRepository.save(user);
         // One verification = one registration

@@ -14,29 +14,34 @@ Implemented HTTP endpoints:
 | `POST` | `/auth/login` | Public | Authenticate and issue access and refresh tokens. |
 | `POST` | `/auth/refresh` | Refresh cookie | Rotate the refresh token and issue a new access token. |
 | `POST` | `/auth/logout` | Refresh cookie optional | Revoke the current refresh session and clear its cookie. |
-| `POST` | `/session/start` | Access JWT | Create a new assessment session. |
+| `POST` | `/session/start` | Access JWT | Create a session with an immutable `VOICE` or `PHQ8` pathway. |
 | `GET` | `/session/draft` | Access JWT | Find the user's unfinished session. |
+| `GET` | `/session` | Access JWT | List the authenticated user's sessions. |
 | `GET` | `/session/{sessionId}` | Access JWT | Fetch one session owned by the authenticated user. |
 | `POST` | `/session/resume/{sessionId}` | Access JWT | Resume an unfinished session. |
-| `POST` | `/session/complete/{sessionId}` | Access JWT | Complete an active or paused session. |
+| `POST` | `/session/complete/{sessionId}` | Access JWT | Finalize a session; VOICE runs ASR/crisis screening first and pauses instead of completing when flagged. |
 | `POST` | `/session/abandon/{sessionId}` | Access JWT | Abandon an unfinished session while retaining its record. |
+| `DELETE` | `/session/{sessionId}` | Access JWT | Permanently delete one owned session and its associated records/audio. |
 | `GET` | `/questions/active` | Access JWT | Fetch the active question bank and its variants. |
 | `GET` | `/session/{sessionId}/question/next` | Access JWT | Get the next question selected for an owned session. |
-| `POST` | `/session/{sessionId}/turns` | Access JWT | Analyze and store one text response in an owned, in-progress session. |
-| `POST` | `/session/{sessionId}/turns/audio` | Access JWT | Encrypt and store one audio response for the expected question. |
-| `GET` | `/session/{sessionId}/turns` | Access JWT | Read the owner's session transcript, decrypting answers server-side. |
-| `POST` | `/session/{sessionId}/assessment` | Access JWT | Generate and persist final text, voice, or fused assessment results. |
+| `POST` | `/session/{sessionId}/question/answer` | Access JWT | Record that the participant answered the current voice prompt and advance the prompt sequence. |
+| `POST` | `/session/{sessionId}/turns` | Access JWT | Reject text-turn submissions; use the selected pathway's input endpoint. |
+| `POST` | `/session/{sessionId}/crisis` | Access JWT | Screen optional safety text separately from scoring; pause the unfinished session and return resources when flagged. |
+| `GET` | `/crisis/resources` | Access JWT | List active support resources for the persistent Crisis Support control. |
+| `POST` | `/session/{sessionId}/audio` | Access JWT | Encrypt and store the single complete interview recording for a `VOICE` session. |
+| `GET` | `/session/{sessionId}/audio` | Access JWT | Read metadata for the stored session recording. |
+| `GET` | `/session/{sessionId}/turns` | Access JWT | Read the ordered voice prompts marked as answered. |
+| `GET` | `/session/{sessionId}/phq8/answers` | Access JWT | Read eight numbered PHQ-8 answer slots for a `PHQ8` session. |
+| `PUT` | `/session/{sessionId}/phq8/answers` | Access JWT | Save all eight scored answers (`0`-`3`) for a `PHQ8` session. |
+| `POST` | `/session/{sessionId}/assessment` | Access JWT | Read the VOICE result generated during completion or deterministically score PHQ-8 answers. |
 | `GET` | `/session/{sessionId}/assessment` | Access JWT | Read a previously generated assessment result. |
 | `GET` | `/user/profile` | Access JWT | Read the authenticated user's profile; email is returned but immutable. |
 | `PUT` | `/user/profile` | Access JWT | Update editable profile and demographic fields without changing email or consent/security state. |
+| `POST` | `/user/security/send-otp` | Access JWT | Send a one-time email code for password change or account deletion. |
 | `PUT` | `/user/password` | Access JWT | Change the password after verifying the current password; revokes refresh sessions. |
 | `DELETE` | `/user/account` | Access JWT | Permanently delete the account and its associated data after password confirmation. |
-| `GET` | `/user/history/medical` | Access JWT | Get the authenticated user's medical-history details and completion state. |
-| `PUT` | `/user/history/medical` | Access JWT | Create or update the authenticated user's medical history. |
-| `GET` | `/user/history/family` | Access JWT | Get the authenticated user's family-history details and completion state. |
-| `PUT` | `/user/history/family` | Access JWT | Create or update the authenticated user's family history. |
 
-Audio submission and final assessment-result endpoints are implemented. The backend encrypts audio at rest and defers model analysis until final assessment generation. Question progression is server-selected; it chooses a deeper variant after a negative text sentiment score (at or below -0.25), otherwise a light variant, and asks each theme in the session's pinned question-bank version once. Text analysis uses the working sentiment/crisis routes. Final text, voice, and fusion analysis requires ML routes that are currently placeholders; those calls fail with HTTP 503 rather than returning fabricated results.
+Every session has exactly one required pathway (`VOICE` or `PHQ8`), which cannot change when resumed. In `VOICE`, the backend serves one prompt at a time; the client records one continuous interview and uploads one PCM WAV file after all prompts are answered. The encrypted session recording is sent directly to the ML engine's `/fusion/multimodal` endpoint for ASR and audio/text fusion. PHQ-8 sessions accept eight integer answer scores and calculate their total in Spring Boot without calling the ML engine; the PHQ-8 total is never used to infer crisis status. Optional safety text is handled by a separate endpoint and is not included in either pathway's scoring. A user's unfinished-session limit, resume, abandon, and delete behavior is unchanged.
 
 ## Requirements and configuration
 
@@ -46,12 +51,14 @@ Audio submission and final assessment-result endpoints are implemented. The back
 - `JWT_SECRET` must be Base64-encoded key material of at least 256 bits. Provide it through the environment; do not commit it.
 - `ENCRYPTION_KEY` must be Base64-encoded 32-byte AES key material. Generate a unique key for the environment and keep it outside source control; encrypted session responses cannot be recovered if this key is lost.
 - `ML_ENGINE_BASE_URL` defaults to `http://localhost:8000`; point it at the ML service reachable by the backend.
+- `ML_MULTIMODAL_READ_TIMEOUT` defaults to `PT3M` (ISO-8601 duration) for CPU-based VOICE inference. The ML request runs outside the session database transaction; increase this timeout if the deployment's model latency requires it.
 - Configure `CORS_ALLOWED_ORIGINS` as a comma-separated list of trusted browser frontend origins.
 - `COOKIE_SECURE` defaults to `true`; use HTTPS and leave it enabled in production. For local HTTP-only development, it may be set to `false`.
 - `TERMS_VERSION` and `PRIVACY_POLICY_VERSION` default to `v1`.
 - `QUESTION_BANK_VERSION` selects the version seeded on a new database; sessions store the active version when they start.
-- `AUDIO_STORAGE_DIR` defaults to `./data/audio`; keep this directory private and backed up according to your retention policy. Uploaded audio is encrypted before it is written.
-- `AUDIO_MAX_SIZE_BYTES` defaults to `26214400` (25 MiB); Spring multipart limits are configured to 25 MiB per file and 26 MiB per request.
+- `AUDIO_STORAGE_DIR` defaults to `./data/audio` relative to the backend process working directory; keep this directory private and backed up according to your retention policy. Uploaded audio is encrypted before it is written.
+- `AUDIO_MAX_SESSION_BYTES` defaults to `104857600` (100 MiB) and limits the single uploaded session recording. Spring multipart limits are configured to 100 MiB per file and 101 MiB per request.
+- Voice uploads must be PCM WAV, mono, 16 kHz, and 16-bit. The frontend converts the continuous recording to this format; the backend validates and encrypts the file without transcoding.
 
 The application uses `spring.jpa.hibernate.ddl-auto=update` to update the configured database schema. Back up and review production database changes before deploying schema updates.
 
@@ -61,9 +68,9 @@ Generate a development encryption key in PowerShell with:
 [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 ```
 
-### Database migrations
+### Database schema
 
-Hibernate's schema update does not reliably add values to an existing MySQL `ENUM` column. Apply checked-in SQL migrations explicitly when upgrading an existing database. For the session-abandon feature, run `backend/db/migrations/20261022_add_abandoned_session_status.sql` against the application database before calling `POST /session/abandon/{sessionId}`. The migration preserves existing statuses and adds `ABANDONED`.
+The current MySQL database has already been updated for the supported VOICE and PHQ-8 pathways. Hibernate's `spring.jpa.hibernate.ddl-auto=update` creates or updates tables and columns from the current entities when the backend starts. No SQL migration runner or migration scripts are used. This project setup assumes the current database schema is the one that will be used; if deploying to a separate existing database, review its schema before switching the backend to it.
 
 ## Authentication and token behavior
 
@@ -90,7 +97,7 @@ Access tokens last 15 minutes. The refresh token is rotated on each successful r
 
 ### Profile, password, and account deletion
 
-`GET /user/profile` returns the authenticated account's profile, including its email address. `PUT /user/profile` accepts the editable fields `firstName`, `lastName`, `dateOfBirth` (`YYYY-MM-DD`), `gender`, `maritalStatus`, `jobTitle`, `employmentType`, `phoneNumber`, and `workingHoursPerWeek`. The request is a full profile update: required demographic fields must be provided, and nullable fields can be set to `null` to clear them. The API does not accept email, password, role, verification, legal-consent, or server-managed completion fields for profile updates.
+`GET /user/profile` returns the authenticated account's profile, including its email address. `PUT /user/profile` accepts the editable fields `firstName`, `lastName`, `dateOfBirth` (`YYYY-MM-DD`), `gender`, `maritalStatus`, and `employmentType`. The request is a full profile update: required demographic fields must be provided. The API does not accept email, password, role, verification, legal-consent, or server-managed fields for profile updates.
 
 ```json
 {
@@ -99,10 +106,7 @@ Access tokens last 15 minutes. The refresh token is rotated on each successful r
   "dateOfBirth": "1990-04-12",
   "gender": "OTHERS",
   "maritalStatus": "SINGLE",
-  "jobTitle": "Designer",
-  "employmentType": "EMPLOYED",
-  "phoneNumber": "+15551234567",
-  "workingHoursPerWeek": 40
+  "employmentType": "EMPLOYED"
 }
 ```
 
@@ -131,7 +135,7 @@ To permanently delete an account, call `DELETE /user/account` with:
 }
 ```
 
-The backend removes the account's assessment history, session turns and analyses, crisis events, encrypted audio metadata, medical/family histories, OTP record, and refresh session in one database transaction. The account's audio-storage directory (including orphan files) is removed after the database transaction commits. On success the endpoint returns HTTP 204 and expires the refresh cookie. Audio-file cleanup failures are logged for operational follow-up; they do not restore the already deleted account. This deletion is permanent and cannot be undone.
+The backend removes the account's assessment history, session turns and analyses, crisis events, encrypted audio metadata, OTP record, and refresh session in one database transaction. The account's audio-storage directory (including orphan files) is removed after the database transaction commits. On success the endpoint returns HTTP 204 and expires the refresh cookie. Audio-file cleanup failures are logged for operational follow-up; they do not restore the already deleted account. This deletion is permanent and cannot be undone.
 
 The frontend keeps access tokens in JavaScript memory only; they are not written to `localStorage` or `sessionStorage` and are cleared on logout. A full page reload obtains a fresh access token through the `HttpOnly` refresh cookie. Protected API calls also attempt one refresh when the access token is missing or receives HTTP 401, then retry the original request once. Concurrent refresh attempts within the same page share one in-flight refresh request. Postman can retain the refresh cookie in its cookie jar; do not paste real credentials or token values into shared collections or source control.
 
@@ -143,21 +147,6 @@ Account creation requires both the current Terms of Service and Privacy Policy t
 
 Email verification codes expire after five minutes, have a 60-second resend cooldown, and are invalidated after five incorrect verification attempts. Verification and resend operations lock an existing OTP record while updating it, so concurrent requests cannot bypass the attempt counter or overwrite one another's active code.
 
-## Medical and family history prerequisites
-
-Before starting an assessment session, the authenticated user must submit both a medical-history form and a family-history form. These are self-reported, free-text fields with a maximum of 10,000 characters each. Users with no known history should explicitly enter `None known`; blank submissions are rejected. Only the user's own records are read or updated. The backend sets the completion flags when each form is saved; clients cannot set completion by sending a boolean.
-
-The profile endpoints are:
-
-| Method | Path | Behavior |
-|---|---|---|
-| `GET` | `/user/history/medical` | Returns `{ "details": null, "completed": false }` until saved, otherwise the stored details and `completed: true`. |
-| `PUT` | `/user/history/medical` | Creates or updates medical history and marks it complete. |
-| `GET` | `/user/history/family` | Returns `{ "details": null, "completed": false }` until saved, otherwise the stored details and `completed: true`. |
-| `PUT` | `/user/history/family` | Creates or updates family history and marks it complete. |
-
-`POST /session/start` returns HTTP 409 until both forms are complete. `POST /session/resume/{sessionId}` does not re-gate history; existing sessions can be resumed. History is sensitive personal information: avoid collecting information not needed by the experience and do not place real medical/family details in shared Postman collections or logs.
-
 ## OTP registration workflow
 
 Complete these requests in order:
@@ -166,46 +155,74 @@ Complete these requests in order:
 2. `POST /auth/verify-otp` verifies the actual code delivered to that inbox. Five failed attempts invalidate the code. Successful verification opens a 15-minute registration window.
 3. `POST /auth/register` creates the account during that window. Both legal-consent booleans must be `true`.
 4. `POST /auth/login` returns the access JWT and sets the refresh cookie.
-5. Save both authenticated history forms below before starting the first session.
+5. Start an assessment session after login; no medical or family history forms are required.
 
 The OTP must come from the email received during testing. There is no fixed dummy OTP or OTP in the API response.
 
 ## Assessment session lifecycle
 
-Starting creates an `IN_PROGRESS` session immediately and pins the currently active question-bank version to it. Only one unfinished session (`DRAFT`, `IN_PROGRESS`, or `PAUSED`) is allowed per user. A second start returns HTTP 409 until that unfinished session is resumed or abandoned. Starting and resuming require acceptance timestamps and versions matching the currently configured Terms and Privacy Policy. Starting additionally requires the medical and family history completion flags. Completing requires one answer per theme in the session's pinned bank; changing the active bank does not change the required prompts for existing sessions. The current seeded bank has seven themes. Abandoning does not require current consent or profile completion, so the user can close an existing session.
+Choose a pathway in the required `/session/start` request body:
+
+```json
+{"pathway":"VOICE"}
+```
+
+Use `"PHQ8"` for the direct questionnaire pathway. The selected value is returned with the session and cannot be changed. `VOICE` pins the active conversational question bank; `PHQ8` does not. Only one unfinished session (`DRAFT`, `IN_PROGRESS`, or `PAUSED`) is allowed per user. A second start returns HTTP 409 until that session is completed, resumed, or abandoned. Starting and resuming still require current Terms and Privacy Policy acceptance. Completing a `VOICE` session requires one answer per pinned question theme and its recording; the backend runs fusion and transcript screening before marking it complete. A flagged transcript pauses the session and withholds the assessment until the user resumes and completes again. If ASR produces no transcript, completion fails with HTTP 503 and saves no assessment rather than treating the screen as clear. Completing a `PHQ8` session requires all eight answer scores and never infers crisis from the total. The current voice question bank has seven themes. Abandoning does not require current consent, so the user can close an existing session.
 
 Allowed lifecycle behavior:
 
 | Operation | Accepted state | Result |
 |---|---|---|
-| Start | No unfinished session | Creates `IN_PROGRESS` (HTTP 201). |
+| Start | No unfinished session | Creates `IN_PROGRESS` (HTTP 201) with the requested pathway. |
 | Find draft | Any | Returns the newest unfinished session (HTTP 200), or no body (HTTP 204). |
 | Get session | Any existing owned session | Returns session data (HTTP 200). |
 | Resume | `DRAFT`, `PAUSED`, or `IN_PROGRESS` | Sets/resets activity and returns `IN_PROGRESS` (HTTP 200). `IN_PROGRESS` is effectively idempotent. |
-| Complete | `IN_PROGRESS` or `PAUSED`, all active themes answered | Sets `COMPLETED` and `completedAt` (HTTP 200); otherwise HTTP 409. |
+| Complete | `IN_PROGRESS` or `PAUSED`, pathway's required answers complete | For `PHQ8`, sets `COMPLETED`. For `VOICE`, runs ML analysis and the ASR crisis check first; a flagged transcript sets `PAUSED`, creates a crisis event, returns guidance/resources, and saves no assessment. Otherwise it saves the assessment and sets `COMPLETED` (HTTP 200). |
 | Abandon | `DRAFT`, `IN_PROGRESS`, or `PAUSED` | Sets `ABANDONED` and retains the record (HTTP 200). |
 
 There is currently no pause operation or API which creates a `DRAFT` session. The resume endpoint can nevertheless be exercised against an `IN_PROGRESS` session created by `/session/start`.
 
 ### Question bank and progression
 
-`GET /questions/active` returns the currently active bank version and question variants. `GET /session/{sessionId}/question/next` returns the next unanswered theme and the server-selected phrasing from that session's pinned version, or `conversationComplete: true` when all pinned themes have been answered. A paused session returns `available: false`; resume it explicitly to continue. The backend initializes missing seeded themes/variants on application startup without overwriting existing question text. The initial content mirrors the current seven themes in `ml-engine/data/question_bank.json`. Set `QUESTION_BANK_VERSION` when bootstrapping a new database; an already active bank is used. Legacy sessions without a pinned version continue using the active bank.
+`GET /questions/active` and `GET /session/{sessionId}/question/next` apply to `VOICE` sessions. The latter returns the next unanswered theme and server-selected phrasing, or `conversationComplete: true` when all pinned themes have been acknowledged. After the participant answers the displayed prompt, the client calls `POST /session/{sessionId}/question/answer` with that prompt's `questionVariantId`; this advances the sequence without uploading a clip. The backend initializes missing seeded themes/variants on application startup without overwriting existing question text. The initial content mirrors the current seven themes in `ml-engine/data/question_bank.json`. Set `QUESTION_BANK_VERSION` when bootstrapping a new database; an already active bank is used. `PHQ8` sessions use their separate numbered answer slots and do not use the conversational question bank.
 
 ### Text-turn submission
 
-`POST /session/{sessionId}/turns` accepts text only. It requires an authenticated owner of an `IN_PROGRESS` session and the ID of the exact next question returned by the backend. The backend calls the ML engine's `/orchestrator/sentiment` and `/orchestrator/crisis` routes, encrypts the submitted response using AES-256-GCM before database persistence, and stores the per-turn outputs in `session_turns` and `turn_analysis`. The database value is version-prefixed (`v1:`) and includes a fresh nonce for each encryption. Medical and family history are encrypted with the same key; legacy unprefixed history values are re-encrypted on the first read.
+Text turns are not supported in either pathway. `VOICE` sessions accept audio only; `PHQ8` sessions submit eight scored answers through `/session/{sessionId}/phq8/answers` and never call the ML engine. The old text-turn endpoint remains only to return a clear conflict response to obsolete clients.
 
-The endpoint returns the question snapshot, turn number, sentiment value, crisis flag, generic guidance, matching configured crisis resources, and timestamp; it never returns the submitted answer. A failed or invalid ML response returns HTTP 503 and does not save the turn. When the crisis flag is raised, the event is recorded and the session is paused; the response includes non-diagnostic guidance and active rows in `crisis_resources`. On startup, the backend seeds India's Tele-MANAS helpline (14416) if it is not already present; the resource record links to the [official Tele-MANAS website](https://telemanas.mohfw.gov.in/). Add and verify other country-specific resources before relying on them for users elsewhere. The current sentiment is VADER and crisis detection is a limited phrase matcher; these outputs are not a trained classifier, clinical assessment, or safety guarantee. No final score, severity, explanation, or diagnosis is produced.
+`GET /session/{sessionId}/turns` returns the authenticated owner's answered voice prompts in order. The prompt acknowledgements are not per-turn audio uploads; recording metadata is available from `GET /session/{sessionId}/audio`. Requests for another user's session return 404.
 
-`GET /session/{sessionId}/turns` returns the authenticated owner's turns in order, including decrypted response text. Requests for another user's session return 404. Treat these responses as sensitive health information; do not log or cache them in shared systems.
+### Safety text and Crisis Support
 
-### Audio-turn submission and final assessment
+The optional safety-text input is separate from interview answers and PHQ-8 scores. For an owned unfinished session on either pathway, submit it to:
 
-`POST /session/{sessionId}/turns/audio` consumes `multipart/form-data` with a `file` part and a `questionVariantId` field. It applies the same ownership, in-progress-session, and expected-question checks as text turns. Accepted formats are WebM, WAV, MP3, MP4, OGG, and AAC (maximum 25 MiB, configurable with `AUDIO_MAX_SIZE_BYTES`). Audio bytes are encrypted with AES-256-GCM and stored at the repository root in `audio_files/{sessionId}/{turnId}/audio.enc` by default when the backend is launched from its directory (configurable with `AUDIO_STORAGE_DIR`); the database contains file metadata and a relative storage path, not the audio bytes. The response's `analysisStatus` is `PENDING_MODEL_ANALYSIS`; voice analysis is deferred until the session is completed.
+`POST /session/{sessionId}/crisis`
 
-After answering all themes, call `POST /session/complete/{sessionId}`, then `POST /session/{sessionId}/assessment`. The backend analyzes available text turns through `/analyze/text/`, audio through `/analyze/voice/`, and calls `/fusion/` when both modalities are present. Single-modality sessions use that modality's result. It stores modality-level scores and the final result only after all required ML calls return valid data. `GET /session/{sessionId}/assessment` reads the saved result. Results include `score`, `probability`, `severity` (`LOW`, `MODERATE`, or `HIGH`), an optional explanation, and per-modality entries. The ML routes currently return placeholders, so assessment generation responds HTTP 503 and saves no result until the ML service implements the contract. Text-turn sentiment/crisis analysis remains available independently.
+with JSON `{"text":"I would like support."}`. The backend forwards the text to the ML engine's `/orchestrator/crisis` endpoint; it does not save the text or send it to assessment scoring. If flagged, the backend records a session-level crisis event, pauses the session, and returns guidance and active resources. A non-flagged result does not pause the session or create an event. If screening is unavailable, the request returns HTTP 503 without changing the session; the user can still open the support resources.
 
-The ML service receives the response text to perform its analysis. Keep the service on a trusted network; the text is encrypted at rest by the backend, but is sent to the configured ML service for processing.
+The persistent Crisis Support control can fetch resources at any time using authenticated `GET /crisis/resources`; it does not require the user to enter text or trigger a crisis flag. This endpoint returns active resources only. A positive automated signal is not a diagnosis or emergency assessment.
+
+### Single interview recording and final assessment
+
+The client displays one server-selected question at a time and keeps a single recorder running while the participant answers each question in sequence. After each answer, call `POST /session/{sessionId}/question/answer` with JSON `{"questionVariantId": 123}`; then fetch the next prompt. These calls record question progression only, not audio. The backend trusts these acknowledgements and cannot verify that each question was spoken in the final recording.
+
+Once all prompts are answered, upload the complete recording:
+
+`POST /session/{sessionId}/audio`
+
+Use `multipart/form-data` with a single `file` part. The file must be PCM WAV, mono, 16 kHz, 16-bit, and no larger than `AUDIO_MAX_SESSION_BYTES` (100 MiB by default). The backend encrypts it with AES-256-GCM at `AUDIO_STORAGE_DIR/<sessionId>/session-audio.enc`. `GET /session/{sessionId}/audio` returns upload metadata; it never returns the audio bytes. A session accepts only one recording.
+
+After uploading the recording, call `POST /session/complete/{sessionId}`. Before completing, the backend decrypts the WAV and requests one fusion inference with the opt-in crisis signal; the ML engine screens its ASR transcript in memory and returns only the crisis booleans, never the transcript. A positive signal pauses the session and returns resources without saving an assessment. After reviewing support, call `/session/resume/{sessionId}` and retry completion; the same recording is not screened again. When completion succeeds, call `POST /session/{sessionId}/assessment` to retrieve the assessment saved during completion. `GET /session/{sessionId}/assessment` reads the saved result.
+
+### PHQ-8 text pathway
+
+Start with `{"pathway":"PHQ8"}`. `GET /session/{sessionId}/phq8/answers` returns eight numbered answer slots; the application presenting the questionnaire supplies its approved item wording. Submit the eight corresponding response scores, in item order, with `PUT /session/{sessionId}/phq8/answers`:
+
+```json
+{"answers":[0,1,2,1,0,2,1,0]}
+```
+
+Each answer must be from 0 to 3. The backend encrypts each answer before persistence, requires all eight to complete the session, and sums them deterministically to a total from 0 to 24. It does not call any ML endpoint. PHQ-8 results use the standard score bands (`MINIMAL`, `MILD`, `MODERATE`, `MODERATELY_SEVERE`, `SEVERE`); the result probability is `null`.
 
 Session response shape:
 
@@ -213,6 +230,7 @@ Session response shape:
 {
   "id": 123,
   "status": "IN_PROGRESS",
+  "pathway": "VOICE",
   "currentTurnNumber": 0,
   "startedAt": "2026-10-22T10:00:00",
   "lastActivityAt": "2026-10-22T10:00:00",
@@ -232,13 +250,17 @@ Create a local Postman environment with:
 | Variable | Example value |
 |---|---|
 | `baseUrl` | `http://localhost:8080` |
-| `testEmail` | `psyche.test@example.com` |
+| `testEmail` | A disposable address in an inbox you control |
 | `testPassword` | `LocalTestPass!2026` |
+| `newPassword` | `LocalTestPass!2027` |
+| `otp` | Leave empty; copy the latest code from your inbox. |
 | `accessToken` | Leave empty; login/refresh scripts set it. |
 | `sessionId` | Leave empty; the session-start script sets it. |
+| `voiceSessionId` | Leave empty; save the VOICE session ID. |
+| `phq8SessionId` | Leave empty; save the PHQ8 session ID. |
 | `questionVariantId` | Set from the next-question response script below. |
 
-Use an inbox you control for `testEmail`. These are dummy test values only; use a unique address not already registered in the database. Keep secrets and real tokens in a private local Postman environment, not an exported/shared collection.
+Use a unique disposable address you control for `testEmail`; OTP codes are delivered by email and are not fixed dummy values. Keep secrets and real tokens in a private local Postman environment, not an exported/shared collection.
 
 ### Common Postman setup
 
@@ -266,11 +288,11 @@ Expected: HTTP 200 and `"Otp Sent Successfully"`. Retrieve the OTP from the test
 ```json
 {
   "email": "{{testEmail}}",
-  "otp": "123456"
+  "otp": "{{otp}}"
 }
 ```
 
-Replace `123456` with the actual six-digit email code. Expected: HTTP 200 and `"OTP verified successfully"`.
+Copy the actual six-digit code from the test inbox into `otp`. Expected: HTTP 200 and `"OTP verified successfully"`.
 
 ### 3. Register
 
@@ -284,10 +306,7 @@ Replace `123456` with the actual six-digit email code. Expected: HTTP 200 and `"
   "lastName": "Test",
   "gender": "OTHERS",
   "maritalStatus": "SINGLE",
-  "jobTitle": "Student",
   "employmentType": "STUDENT",
-  "phoneNumber": "+15555550123",
-  "workingHoursPerWeek": 10,
   "dateOfBirth": "2000-01-15",
   "termsAccepted": true,
   "privacyPolicyAccepted": true
@@ -320,54 +339,63 @@ pm.environment.set("accessToken", body.token);
 
 No request body is needed. Send the `refreshToken` cookie set by login. Expected: HTTP 200, a new access token, and a rotated refresh cookie. Reuse of the old refresh cookie is rejected and revokes that refresh session. Update the Postman **Tests** script as for login so `accessToken` is replaced with the newly returned token.
 
-### 6. Read and save medical history
+### 6. Read and update the profile
 
-Read existing state with `GET {{baseUrl}}/user/history/medical`, then save with:
+`GET {{baseUrl}}/user/profile`
 
-`PUT {{baseUrl}}/user/history/medical`
+Headers: `Authorization: Bearer {{accessToken}}`.
 
-Headers: `Authorization: Bearer {{accessToken}}`. Body type: raw JSON.
+Expected: HTTP 200 with the account profile and email address.
 
-```json
-{
-  "details": "No known ongoing medical conditions. No current medications or allergies."
-}
-```
+`PUT {{baseUrl}}/user/profile`
 
-Use only appropriate dummy information during tests. If the user has nothing to report, `"details": "None known"` is valid. Expected: HTTP 200 and `{ "details": "...", "completed": true }`.
-
-### 7. Read and save family history
-
-Read existing state with `GET {{baseUrl}}/user/history/family`, then save with:
-
-`PUT {{baseUrl}}/user/history/family`
-
-Headers: `Authorization: Bearer {{accessToken}}`. Body type: raw JSON.
+Headers: `Authorization: Bearer {{accessToken}}`.
 
 ```json
 {
-  "details": "No known family history relevant to mental health."
+  "firstName": "Psyche",
+  "lastName": "Test",
+  "dateOfBirth": "2000-01-15",
+  "gender": "OTHERS",
+  "maritalStatus": "SINGLE",
+  "employmentType": "STUDENT"
 }
 ```
 
-`"details": "None known"` is valid when there is nothing to report. Expected: HTTP 200 and `{ "details": "...", "completed": true }`. Blank or more than 10,000 characters returns HTTP 400.
+Expected: HTTP 200 with the updated profile. This is a full update: include every field shown. Email is read-only.
 
-### 8. Start a session
+### 7. Start a session
 
 `POST {{baseUrl}}/session/start`
 
-Headers: `Authorization: Bearer {{accessToken}}`. No request body.
+Headers: `Authorization: Bearer {{accessToken}}`.
 
-Expected: HTTP 201 and an `IN_PROGRESS` session response. Add this **Tests** script to save its ID:
+Choose one pathway in the JSON body; use `VOICE` for the audio conversation or `PHQ8` for the text questionnaire:
+
+```json
+{"pathway":"VOICE"}
+```
+
+Expected: HTTP 201 and an `IN_PROGRESS` session response containing its immutable `pathway`. Add this **Tests** script to save its ID:
 
 ```javascript
 const body = pm.response.json();
 pm.environment.set("sessionId", body.id);
+if (body.pathway === "VOICE") pm.environment.set("voiceSessionId", body.id);
+if (body.pathway === "PHQ8") pm.environment.set("phq8SessionId", body.id);
 ```
 
 Starting another session before finishing or abandoning this one returns HTTP 409. If current legal consent is missing or out of date, start returns HTTP 403.
 
-### 9. Find the unfinished session
+Test the `VOICE` and `PHQ8` paths in separate sessions. Finish or abandon the first session before starting the second; the backend allows only one unfinished session per account.
+
+### 8. List sessions and find the unfinished session
+
+`GET {{baseUrl}}/session`
+
+Headers: `Authorization: Bearer {{accessToken}}`.
+
+Expected: HTTP 200 with the authenticated user's session records (an empty JSON array if none exist).
 
 `GET {{baseUrl}}/session/draft`
 
@@ -375,7 +403,9 @@ Headers: `Authorization: Bearer {{accessToken}}`.
 
 Expected: HTTP 200 with the current unfinished session, or HTTP 204 with no body if none exists.
 
-### 10. Get the active question bank
+### 9. Get the active question bank (VOICE only)
+
+Skip the question-bank and next-question requests for a `PHQ8` session.
 
 `GET {{baseUrl}}/questions/active`
 
@@ -383,13 +413,13 @@ Headers: `Authorization: Bearer {{accessToken}}`
 
 Expected: HTTP 200 with the bank version and variants. Use the next-question route below to get the server-selected prompt for a session.
 
-### 11. Get the next question
+### 10. Get the next question (VOICE only)
 
 `GET {{baseUrl}}/session/{{sessionId}}/question/next`
 
 Headers: `Authorization: Bearer {{accessToken}}`
 
-Expected: HTTP 200 with the next question. Add this Tests script to save its ID for the turn request:
+Expected: HTTP 200 with the next question. Add this Tests script to save its ID for the answer acknowledgement:
 
 ```javascript
 const body = pm.response.json();
@@ -398,7 +428,9 @@ if (body.question) pm.environment.set("questionVariantId", body.question.id);
 
 When every active theme has been answered, `conversationComplete` is `true` and `question` is null.
 
-### 12. Submit a text response
+### 11. Verify free-form text turns are rejected
+
+The old text-turn route is retained only to return HTTP 409. It never saves a turn or calls the ML engine. Use one session recording for `VOICE` and scored answers for `PHQ8`.
 
 `POST {{baseUrl}}/session/{{sessionId}}/turns`
 
@@ -406,63 +438,128 @@ Headers: `Authorization: Bearer {{accessToken}}`
 
 ```json
 {
-  "questionVariantId": {{questionVariantId}},
-  "responseText": "I have been feeling low and have had trouble sleeping."
+  "questionVariantId": 1,
+  "responseText": "Dummy test text."
 }
 ```
 
-Expected: HTTP 201. Save a new question ID by calling the next-question endpoint before each following response. If the crisis flag is raised, the session is paused, guidance is returned, and a resource panel should be shown; inspect the response's `crisisResources` list. Generic guidance is returned even if no configured resources exist.
+Expected: HTTP 409 for an owned in-progress session; no turn is saved.
 
-The backend sends JSON to the ML orchestrator over HTTP/1.1. This is intentional: the JDK HTTP client otherwise attempts an HTTP/2 cleartext (`h2c`) upgrade, which Uvicorn does not support and may leave FastAPI with an empty request body (422). If you run an older backend build, restart it after rebuilding so the HTTP/1.1 setting is applied. The WebSocket/upgrade warnings in Uvicorn are unrelated to Postman itself.
+### 12. Acknowledge each answered prompt
 
-### 13. Read saved turns
+After the participant answers the displayed prompt while the continuous recording is running, advance the prompt sequence:
+
+`POST {{baseUrl}}/session/{{sessionId}}/question/answer`
+
+Headers: `Authorization: Bearer {{accessToken}}`.
+
+```json
+{"questionVariantId": {{questionVariantId}}}
+```
+
+Expected: HTTP 200. Call `/question/next` again and repeat until all themes are answered. This records prompt progression only; it does not upload an audio clip or verify speech content.
+
+### Optional safety text and Crisis Support
+
+Submit an optional safety-text check for an unfinished session:
+
+`POST {{baseUrl}}/session/{{sessionId}}/crisis`
+
+Headers: `Authorization: Bearer {{accessToken}}`.
+
+```json
+{"text":"I would like support."}
+```
+
+Expected: HTTP 200 with `crisisDetected`, `sessionStatus`, `guidance`, and `resources`. A positive screen changes the session to `PAUSED` and returns resources; a negative screen leaves it unchanged. The text is sent only to `/orchestrator/crisis`, is not stored, and is not included in assessment scoring.
+
+For the persistent Crisis Support control, request resources without submitting safety text:
+
+`GET {{baseUrl}}/crisis/resources`
+
+Headers: `Authorization: Bearer {{accessToken}}`.
+
+Expected: HTTP 200 with the active support resources. This works independently of session status and crisis screening.
+
+### Read answered prompts
 
 `GET {{baseUrl}}/session/{{sessionId}}/turns`
 
-Headers: `Authorization: Bearer {{accessToken}}`
+Headers: `Authorization: Bearer {{accessToken}}`.
 
-Expected: HTTP 200 with turns in order. Only the owner can read these; stored response text is decrypted by the backend for this response.
+Expected: HTTP 200 with the answered prompts in order. Audio is stored once at session level, not on individual turns.
 
-### Audio response upload
+### Upload the single interview recording
 
-For a Postman-ready dummy WAV file, run this from a terminal with Python 3 (it writes a short, silent, valid PCM WAV file in the current directory):
+For upload/storage validation only, this command creates a short, silent PCM WAV. Silent audio is not suitable for a successful model assessment; use a non-silent recording of the complete interview for that.
 
 ```powershell
 python -c "import wave,struct; w=wave.open('dummy.wav','wb'); w.setparams((1,2,16000,1600,'NONE','not compressed')); w.writeframes(b''.join(struct.pack('<h',0) for _ in range(1600))); w.close()"
 ```
 
-First call `GET {{baseUrl}}/session/{{sessionId}}/question/next` and store `question.id` as `questionVariantId`. Send:
+After all themes are answered, send:
 
-`POST {{baseUrl}}/session/{{sessionId}}/turns/audio`
+`POST {{baseUrl}}/session/{{sessionId}}/audio`
 
-Headers: `Authorization: ******
+Headers: `Authorization: Bearer {{accessToken}}`.
 
-Choose **Body → form-data** and add `questionVariantId` as Text and `file` as File; select `dummy.wav` for `file`. Do not manually set the multipart `Content-Type` header: Postman must add its boundary. Expected: HTTP 201 with audio metadata and `analysisStatus: "PENDING_MODEL_ANALYSIS"`. Repeat question retrieval and audio or text submission until each theme in the session's pinned bank has one answer.
+Choose **Body → form-data** and add one `file` part; select the complete interview WAV. Do not manually set the multipart `Content-Type` header: Postman must add its boundary. Expected: HTTP 201 with session-audio metadata. A second upload for the same session returns HTTP 409.
+
+`GET {{baseUrl}}/session/{{sessionId}}/audio`
+
+Headers: `Authorization: Bearer {{accessToken}}`.
+
+Expected: HTTP 200 with the stored file's metadata, not its audio bytes.
 
 ### Generate and retrieve final assessment
 
-After all themes are answered, call `POST {{baseUrl}}/session/complete/{{sessionId}}`, then `POST {{baseUrl}}/session/{{sessionId}}/assessment` with the access token and no body. When ML analysis is implemented and reachable, expected HTTP 201 response shape:
+After all themes are answered and the single recording is uploaded, call `POST {{baseUrl}}/session/complete/{{sessionId}}`. On successful completion, the response includes `crisisDetected:false` and `crisisScreeningPerformed:true`. If ASR returns no transcript, expect HTTP 503; the session remains unfinished and no assessment is saved. If a crisis is flagged, expect HTTP 200 with `status:"PAUSED"`, `crisisDetected:true`, guidance, and resources; no assessment is saved. Review the support response, call `POST {{baseUrl}}/session/resume/{{sessionId}}`, and retry completion. This records the user's resume action and avoids screening the same recording again. Once completion succeeds, call `POST {{baseUrl}}/session/{{sessionId}}/assessment` with the access token and no body to retrieve the result saved during completion. The assessment endpoint returns HTTP 201; scores and severity depend on model output:
 
 ```json
 {
   "id": 12,
   "sessionId": 34,
+  "pathway": "VOICE",
   "score": 0.62,
   "probability": 0.62,
   "severity": "MODERATE",
   "explanation": "Example only: generated by the configured model.",
   "analyses": [
-    {"modality": "TEXT", "score": 0.58, "probability": 0.58},
-    {"modality": "VOICE", "score": 0.66, "probability": 0.66},
     {"modality": "FUSION", "score": 0.62, "probability": 0.62}
   ],
   "completedAt": "2026-01-01T12:00:00"
 }
 ```
 
-This response is illustrative only, not a model score. The current text-analysis, voice-analysis, and fusion endpoints in the ML service are placeholders, so the real expected result today is HTTP 503 with no saved assessment. Once a result exists, `GET {{baseUrl}}/session/{{sessionId}}/assessment` returns the saved result without re-running inference. Assessment analysis can be retried after ML is available.
+This response is illustrative only, not a model score. If WAV validation fails or the ML engine is unavailable, the endpoint returns HTTP 503 and saves no result. Once a result exists, `GET {{baseUrl}}/session/{{sessionId}}/assessment` returns it without re-running inference.
 
-### 14. Get a session by ID
+### PHQ-8 answer and assessment flow
+
+After completing or abandoning the `VOICE` session, create a separate session using `{"pathway":"PHQ8"}` and save its ID as `phq8SessionId`. Do not send audio or use the voice question routes for this session.
+
+`GET {{baseUrl}}/session/{{phq8SessionId}}/phq8/answers`
+
+Headers: `Authorization: Bearer {{accessToken}}`.
+
+Expected: HTTP 200 with eight numbered slots and allowed scores `[0,1,2,3]`. The backend supplies slot numbers, not questionnaire wording; display the approved PHQ-8 wording in the client.
+
+`PUT {{baseUrl}}/session/{{phq8SessionId}}/phq8/answers`
+
+Headers: `Authorization: Bearer {{accessToken}}`.
+
+```json
+{"answers":[0,1,2,1,0,2,1,0]}
+```
+
+Expected: HTTP 200 with the eight saved scores. Each score is an integer from 0 to 3, in item order. The sample values are fabricated test data. GET the answers again to confirm persistence, then complete and score the session:
+
+1. `POST {{baseUrl}}/session/complete/{{phq8SessionId}}` — expect HTTP 200 and `COMPLETED`.
+2. `POST {{baseUrl}}/session/{{phq8SessionId}}/assessment` with no body — expect HTTP 201; this deterministic calculation does not call the ML engine.
+3. `GET {{baseUrl}}/session/{{phq8SessionId}}/assessment` — expect HTTP 200 with the saved result.
+
+The sample answers sum to 7, so the expected severity is `MILD`. Scores range from 0–24; severity bands are documented in **PHQ-8 text pathway** above.
+
+### 13. Get a session by ID
 
 `GET {{baseUrl}}/session/{{sessionId}}`
 
@@ -470,23 +567,23 @@ Headers: `Authorization: Bearer {{accessToken}}`.
 
 Expected: HTTP 200 with the session. An ID that is absent or belongs to another user returns HTTP 404.
 
-### 15. Resume a session
+### 14. Resume a session
 
 `POST {{baseUrl}}/session/resume/{{sessionId}}`
 
 Headers: `Authorization: Bearer {{accessToken}}`. No request body.
 
-Expected: HTTP 200 with the session in `IN_PROGRESS`. The start endpoint creates this status, so this request can be tested immediately after starting. Only an owned unfinished session can be resumed; current legal consent is required.
+Expected: HTTP 200 with the session in `IN_PROGRESS`. Test this immediately after starting and before completing/abandoning the session. Only an owned unfinished session can be resumed; current legal consent is required.
 
-### 16. Complete a session
+### 15. Complete a session
 
 `POST {{baseUrl}}/session/complete/{{sessionId}}`
 
 Headers: `Authorization: Bearer {{accessToken}}`. No request body.
 
-Expected: HTTP 200 with status `COMPLETED` and a `completedAt` timestamp after one response was saved for every active theme. Otherwise HTTP 409 explains the question-completion prerequisite. A completed session cannot be resumed or abandoned.
+This is the same completion request already used in the `VOICE` and `PHQ8` flows above; do not send it again for an already completed session. It returns HTTP 200 with status `COMPLETED` and a `completedAt` timestamp after all required inputs are saved: one response for every active theme in `VOICE`, or all eight scores in `PHQ8`. Otherwise HTTP 409 explains the prerequisite. A completed session cannot be resumed or abandoned.
 
-### 17. Abandon a session
+### 16. Abandon a session
 
 To test abandonment separately, create another session after completing the first one, then save its new ID to `sessionId` using the start script above.
 
@@ -496,11 +593,66 @@ Headers: `Authorization: Bearer {{accessToken}}`. No request body.
 
 Expected: HTTP 200 with status `ABANDONED`. The record remains stored, but it is no longer an unfinished session.
 
-### 18. Logout
+### 17. Delete a session
+
+Use the ID of an owned completed or abandoned test session. This permanently deletes the session and its associated database records/audio; do not use an account or session containing data you need to keep.
+
+`DELETE {{baseUrl}}/session/{{sessionId}}`
+
+Headers: `Authorization: Bearer {{accessToken}}`.
+
+Expected: HTTP 204 with no body. A subsequent `GET /session/{{sessionId}}` returns HTTP 404.
+
+### 18. Request an account-action OTP
+
+`POST {{baseUrl}}/user/security/send-otp`
+
+Headers: `Authorization: Bearer {{accessToken}}`.
+
+No request body. Expected: HTTP 200; copy the actual six-digit code from the account email inbox into `otp`. Codes are single-use, expire after five minutes, and have a 60-second resend cooldown.
+
+### 19. Change the password (optional)
+
+`PUT {{baseUrl}}/user/password`
+
+Headers: `Authorization: Bearer {{accessToken}}`.
+
+```json
+{
+  "currentPassword": "{{testPassword}}",
+  "newPassword": "{{newPassword}}",
+  "otp": "{{otp}}"
+}
+```
+
+Request a fresh account-action OTP immediately before this request. Expected: HTTP 204 with no body and an expired refresh cookie. The change revokes refresh sessions; log in again with `newPassword` and update `testPassword` in the local Postman environment before continuing.
+
+### 20. Logout
 
 `POST {{baseUrl}}/auth/logout`
 
 No request body is needed. Send the current `refreshToken` cookie. Expected: HTTP 200 and an expired `refreshToken` cookie. The access token associated with that refresh session is invalid immediately. Verify by calling `GET {{baseUrl}}/session/draft` with the old `accessToken`; expect HTTP 401. Logout also succeeds and clears the cookie if no cookie is present.
+
+### 21. Delete the test account (optional, destructive)
+
+Make this the final test and use only a disposable account: deletion is permanent and removes that account's sessions and associated data.
+
+`DELETE {{baseUrl}}/user/account`
+
+Headers: `Authorization: Bearer {{accessToken}}`.
+
+If you already tested logout, log in again first to obtain a valid access token and refresh cookie.
+
+Request a fresh account-action OTP immediately before this request, then send:
+
+```json
+{
+  "currentPassword": "{{testPassword}}",
+  "otp": "{{otp}}"
+}
+```
+
+Expected: HTTP 204 with no body and an expired refresh cookie. The access token is no longer usable.
 
 ## Typical error responses
 
@@ -508,17 +660,17 @@ Most application errors are plain-text messages. Validation errors are JSON maps
 
 | HTTP status | Examples |
 |---|---|
-| 400 | Malformed JSON, invalid request fields, invalid/expired OTP, missing/false consent, blank/oversized history details or text response. |
+| 400 | Malformed JSON, invalid request fields, invalid/expired OTP, missing/false consent, or invalid PHQ-8 scores. |
 | 401 | Missing or invalid access JWT, invalid refresh token, invalid login credentials. |
 | 403 | Email is not verified for registration; current legal consent is required for session start/resume. |
 | 404 | Session does not exist or is owned by another user. |
-| 409 | Account already exists; an unfinished session already exists; invalid lifecycle transition; medical/family history incomplete before starting; response submitted to a non-next question; session completed before all active question themes were answered. |
+| 409 | Account already exists; an unfinished session already exists; invalid lifecycle transition; response submitted to a non-next question; session completed before all active question themes were answered; a crisis-paused session must be resumed before completion. |
 | 429 | OTP resend requested before the cooldown has elapsed. |
-| 503 | ML analysis service is unavailable or returned an invalid result; no response turn is persisted. |
+| 503 | Voice ML analysis or safety screening is unavailable, ASR produced no transcript, or an invalid result was returned; completion is rolled back and no assessment or crisis-state change is saved. |
 
 ## Postman negative and error-case cookbook
 
-Use the local Postman environment from **Postman quick start**. All data below is fabricated; do not use a real person's health history. For protected routes, set `Authorization` to `Bearer {{accessToken}}`. Do not send an access token as a query parameter or request-body field. Most handled application errors return plain text; bean-validation failures return a JSON object mapping field names to messages.
+Use the local Postman environment from **Postman quick start**. All data below is fabricated; do not use real personal or health information. For protected routes, set `Authorization` to `Bearer {{accessToken}}`. Do not send an access token as a query parameter or request-body field. Most handled application errors return plain text; bean-validation failures return a JSON object mapping field names to messages.
 
 ### Authentication errors
 
@@ -548,10 +700,7 @@ Use this valid-shaped registration body with a unique, unverified email to test 
   "lastName": "User",
   "gender": "OTHERS",
   "maritalStatus": "SINGLE",
-  "jobTitle": "Student",
   "employmentType": "STUDENT",
-  "phoneNumber": "+919876543210",
-  "workingHoursPerWeek": 10,
   "dateOfBirth": "2000-01-15",
   "termsAccepted": true,
   "privacyPolicyAccepted": true
@@ -560,49 +709,46 @@ Use this valid-shaped registration body with a unique, unverified email to test 
 
 To test consent validation, verify a different fresh email, then send the regular registration body with `"termsAccepted": false` (or `"privacyPolicyAccepted": false`). Expect HTTP 400. A fixed dummy OTP does not exist: use the code delivered to the configured test inbox. OTP codes expire after five minutes, and successful verification allows registration for 15 minutes.
 
-### Protected-route and history errors
+### Protected-route errors
 
 | Endpoint | Negative test setup / request | Expected result |
 |---|---|---|
 | Any protected endpoint | Remove `Authorization` or use `Bearer invalid-token`. | `401 Unauthorized`. |
-| `GET /user/history/medical` and `GET /user/history/family` | Call before saving the corresponding history. | `200 OK` with `{"details":null,"completed":false}`; incomplete state is not itself an error. |
-| `PUT /user/history/medical` and `PUT /user/history/family` | `{"details":"   "}` | `400 Bad Request`; details must not be blank. |
-| Same history `PUT` routes | Omit `details`, send `{"details":null}`, or submit more than 10,000 characters. | `400 Bad Request`. |
-
-Valid dummy history for either `PUT` route is `{"details":"None known (Postman test data)."}`. The API has no client-supplied user ID: each authenticated user can only read or replace their own history.
+| `PUT /user/profile` | Omit a required profile field, use an invalid enum, or submit a future birth date. | `400 Bad Request`. |
+| `PUT /user/password` | Use an incorrect current password, invalid/expired OTP, or a new password shorter than eight characters. | `401 Unauthorized` for incorrect credentials; `400 Bad Request` for invalid input/OTP. |
+| `DELETE /user/account` | Use an incorrect current password, invalid/expired OTP, or OTP with fewer than six digits. | `401 Unauthorized` for incorrect credentials; `400 Bad Request` for invalid input/OTP. |
+| `POST /user/security/send-otp` | Request another account-action code within 60 seconds. | `429 Too Many Requests`. |
+| `DELETE /session/{sessionId}` | Use a nonexistent session ID or one owned by another test account. | `404 Not Found`. |
 
 ### Session and question-flow errors
 
 | Endpoint | Negative test setup / request | Expected result |
 |---|---|---|
-| `POST /session/start` | Log in as a newly registered test user and start before saving both history forms. | `409 Conflict`: both medical and family histories must be complete. Save both using the history `PUT` requests, then start succeeds. |
+| `POST /session/start` | Omit `pathway` or set it to an unsupported value. | `400 Bad Request`; new sessions require `VOICE` or `PHQ8`. |
 | `POST /session/start` | Start once, then start again without completing or abandoning the first session. | `409 Conflict`; resume or abandon the existing session first. |
 | `POST /session/start` or `/session/resume/{sessionId}` | Change server `TERMS_VERSION` or `PRIVACY_POLICY_VERSION` after acceptance, restart, and try the request. Restore the original values after testing. | `403 Forbidden`; the user must accept the currently configured legal-document versions. There is no consent-renewal endpoint yet. |
 | `GET /session/draft` | Call with no unfinished session. | `204 No Content` with an empty body. |
 | `GET /session/{sessionId}` | Use nonexistent numeric ID `99999999` or an ID owned by a different test account. | `404 Not Found`; the API does not reveal whether another user's session exists. |
 | `POST /session/resume/{sessionId}` | Use a nonexistent/other user's ID. | `404 Not Found`. |
 | `POST /session/resume/{sessionId}` | Try to resume a `COMPLETED` or `ABANDONED` session. | `409 Conflict`; only unfinished sessions can be resumed. |
-| `POST /session/complete/{sessionId}` | Complete a new session before answering any questions. | `409 Conflict`; answer one question from every active theme first. |
+| `POST /session/complete/{sessionId}` | Complete a `VOICE` session before answering every question theme. | `409 Conflict`; answer one question from every active theme first. |
+| `POST /session/complete/{sessionId}` | Complete a `PHQ8` session before saving all eight answers. | `409 Conflict`; submit all eight answer scores first. |
+| `PUT /session/{sessionId}/phq8/answers` | Submit fewer/more than eight answers, a null score, or a score outside `0`-`3`. | `400 Bad Request`. |
+| `GET` or `PUT /session/{sessionId}/phq8/answers` | Use a session that is not on the `PHQ8` pathway. | `409 Conflict`. |
+| `POST /session/{sessionId}/turns` | Submit a text turn in either supported pathway. | `409 Conflict`; use audio for `VOICE` or PHQ-8 answer scores for `PHQ8`. |
 | `POST /session/complete/{sessionId}` | Call again after completion. | `409 Conflict`; only in-progress or paused sessions can be completed. |
 | `POST /session/abandon/{sessionId}` | Abandon a completed/already abandoned session. | `409 Conflict`; only unfinished sessions can be abandoned. |
 | `GET /questions/active` | Omit the access token. | `401 Unauthorized`. |
 | `GET /session/{sessionId}/question/next` | Use a nonexistent/other user's session ID. | `404 Not Found`. |
 | `GET /session/{sessionId}/question/next` | Use a completed/abandoned session. | `409 Conflict`. For a `PAUSED` session expect HTTP 200 with `available:false`, not an error. |
 
-To test the missing-history gate, use a brand-new test account before either history `PUT`; to test the duplicate-session error, start once and repeat `/session/start` without first completing or abandoning. No API is provided to directly toggle legal-consent state, so the stale-consent test requires changing the configured version and restarting the backend.
+To test the duplicate-session error, start once and repeat `/session/start` without first completing or abandoning. No API is provided to directly toggle legal-consent state, so the stale-consent test requires changing the configured version and restarting the backend.
 
-### Turn submission errors and crisis path
+### Text-turn rejection
 
-For `POST /session/{{sessionId}}/turns`, first call `GET /session/{{sessionId}}/question/next` and save `question.id` as `questionVariantId`. The question ID must be the one currently returned for that session.
+`POST /session/{{sessionId}}/turns` is not supported; it returns HTTP 409 for both pathways. Use the audio upload for `VOICE` or the PHQ-8 answers endpoint for `PHQ8`.
 
-| Negative test request | Expected result |
-|---|---|
-| `{"questionVariantId":null,"responseText":"Test answer"}` | `400 Bad Request`; question ID is required. |
-| `{"questionVariantId":{{questionVariantId}},"responseText":"   "}` | `400 Bad Request`; response text cannot be blank. |
-| Use an ID other than the currently returned `questionVariantId`. | `409 Conflict`; retrieve the current next prompt and use its ID. |
-| Use a valid next prompt with a completed, paused, or abandoned session. | `409 Conflict`; a response can only be added to an in-progress session. Resume a paused session first. |
-| Stop the ML engine or configure `ML_ENGINE_BASE_URL` to an unavailable address, then submit an otherwise valid turn. | `503 Service Unavailable`; the response is not persisted. Restore the ML service/URL afterward. |
-| `GET /session/{{sessionId}}/turns` without a token / with another user's session ID. | `401 Unauthorized` / `404 Not Found`, respectively. |
+Send any JSON body, for example `{"responseText":"Dummy test text."}`. For an owned in-progress session expect HTTP 409 and verify no turn was added. This retired route does not validate/save text responses or trigger crisis detection.
 
 ### Audio and final-assessment errors
 
@@ -611,53 +757,65 @@ For `POST /session/{{sessionId}}/turns`, first call `GET /session/{{sessionId}}/
 | Upload without the `file` part or with an empty file. | `400 Bad Request` (or a multipart binding error). |
 | Upload a `.txt` file, a non-audio content type, or bytes that do not match the declared audio signature. | `400 Bad Request`; no turn should be saved. |
 | Upload a valid WAV but use a different question ID from the next-question response. | `409 Conflict`; no audio turn is saved. |
-| Upload audio to another user's session or a completed/paused session. | `404 Not Found` / `409 Conflict`, respectively. |
+| Upload audio to another user's session, a completed/paused session, or a `PHQ8` session. | `404 Not Found` / `409 Conflict`, respectively. |
+| Upload a WAV with unsupported sample rate, channel count, bit depth, or malformed PCM data. | `400 Bad Request`; no audio turn is saved. |
 | Call `POST /session/{{sessionId}}/assessment` before completion. | `409 Conflict`; complete the session first. |
-| Call `POST /session/{{sessionId}}/assessment` after completion while the ML text/voice/fusion route is unavailable or still a placeholder. | `503 Service Unavailable`; no partial assessment result is saved. Retry after the ML service implements the required routes. |
+| Generate a `VOICE` assessment after completion while a stored WAV is invalid or `/fusion/multimodal` is unavailable. | `503 Service Unavailable`; no assessment result is saved. Restore valid audio/the ML service and retry. |
+| Generate a `PHQ8` assessment after all eight answers are saved while the ML service is unavailable. | Assessment still succeeds; PHQ-8 scoring is deterministic and does not call the ML service. |
 | Call `GET /session/{{sessionId}}/assessment` before a result has been generated, or use another user's session ID. | `404 Not Found`. |
-
-This example deliberately submits the wrong question ID and should return HTTP 409:
-
-```json
-{
-  "questionVariantId": 99999999,
-  "responseText": "This ID is deliberately not the next question."
-}
-```
-
-An oversized response (more than 10,000 characters) returns HTTP 400. To exercise the crisis-handling path (not an error), submit an otherwise valid response such as `I am thinking about suicide and may hurt myself`. If the ML keyword matcher detects it, expect HTTP 201, `crisisDetected:true`, non-diagnostic guidance, configured crisis resources (including India's Tele-MANAS contact), and a paused session. Detection is heuristic and not guaranteed; this is not a safety assessment. For a normal positive-path response use `I have been feeling okay and sleeping well this week.`
 
 ### Example error bodies
 
 Validation failures return a JSON field map (exact wording depends on the invalid field):
 
 ```json
-{
-  "responseText": "must not be blank"
-}
+{"answers[0]":"must be less than or equal to 3"}
 ```
 
-Handled application errors generally return plain text, for example:
-
-```text
-Complete both medical history and family history before starting an assessment session.
-```
-
-```text
-Turn analysis is temporarily unavailable. Your response was not saved; please try again.
-```
-
-In Postman, assert the HTTP status and relevant field/message rather than byte-for-byte error text. Audio uploads use multipart form-data; assessment generation has no request body. Until the ML model routes are implemented, the documented 503 response is expected for final assessment generation.
+Handled application errors generally return plain text. In Postman, assert the HTTP status and relevant field/message rather than byte-for-byte error text. Audio uploads use multipart form-data; assessment generation has no request body. `VOICE` assessment generation requires valid PCM WAV and the ML engine, while `PHQ8` assessment generation does not call the ML engine.
 
 ## Running and testing
 
-From the repository root on Windows:
+### Automated backend tests
+
+From the repository root on Windows, run the complete backend test suite:
 
 ```powershell
 .\backend\mvnw.cmd -f backend\pom.xml test
 ```
 
-Run the API from the `backend` directory with the Maven wrapper after providing the required environment variables:
+The automated suite covers backend behavior and selected HTTP/security integration; it is not a full end-to-end test of every route. To exercise every route over HTTP, use the **Postman quick start** above with a disposable account and execute each applicable request in order:
+
+| Endpoint group | Requests to exercise |
+|---|---|
+| Public authentication | `POST /auth/send-otp`, `/auth/verify-otp`, `/auth/register`, `/auth/login`, `/auth/refresh`, and `/auth/logout`. |
+| Account | `GET` and `PUT /user/profile`, `POST /user/security/send-otp`, `PUT /user/password`, and `DELETE /user/account` (the last two require a fresh OTP; account deletion is destructive). |
+| Session lifecycle | `POST /session/start`, `GET /session`, `/session/draft`, and `/session/{sessionId}`, `POST /session/resume/{sessionId}`, `/session/complete/{sessionId}`, `/session/abandon/{sessionId}`, and `DELETE /session/{sessionId}`. |
+| VOICE | `GET /questions/active`, `GET /session/{sessionId}/question/next`, `POST /session/{sessionId}/question/answer`, both `GET` and `POST /session/{sessionId}/turns` (the POST intentionally returns 409), both `GET` and `POST /session/{sessionId}/audio`, and both `POST` and `GET /session/{sessionId}/assessment`. |
+| PHQ-8 | Both `GET` and `PUT /session/{sessionId}/phq8/answers`, then `POST /session/complete/{sessionId}`, `POST /session/{sessionId}/assessment`, and `GET /session/{sessionId}/assessment`. |
+| Safety support | `POST /session/{sessionId}/crisis` and `GET /crisis/resources`. |
+
+Use separate sessions for VOICE and PHQ-8. A successful VOICE assessment requires a valid, non-silent recording, all prompt acknowledgements, and a ready ML engine; safety-text responses depend on the configured crisis classifier. Use a disposable account for the password-change, account-deletion, and session-deletion checks. The account deletion request must be the final account test.
+
+### Run the complete local stack with Docker Compose
+
+Create a root-level `.env` file (it is git-ignored) with database credentials, distinct 32-byte Base64 `JWT_SECRET` and `ENCRYPTION_KEY` values, and SMTP credentials required for OTP email. Do not commit this file. For local HTTP development, Compose defaults `COOKIE_SECURE` to `false`; use HTTPS and set it to `true` outside local development.
+The model manifest and serialized model artifacts are checked into `ml-engine/models`. The ML Docker build verifies that the manifest and all referenced artifacts exist; if you intentionally regenerate the models, run `python ml-training/code/export_production_models.py` first.
+The backend uses the existing MySQL Docker volume. The schema was updated before removing the one-time migration tooling; keep that volume when restarting the stack. A new empty volume will be initialized by Hibernate from the current entities.
+
+From the repository root:
+
+```powershell
+docker compose up --build -d
+docker compose ps
+docker compose logs -f backend
+```
+
+The backend is available at `http://localhost:8080`; use this as `baseUrl` in Postman. MySQL data, encrypted session audio, and downloaded Hugging Face model files are stored in named Docker volumes. The ML container downloads its required transformer models on first startup, so it needs outbound network access and can take several minutes to become healthy. The frontend is not included in this API stack. To stop the containers while preserving data, run `docker compose down`; `docker compose down -v` also deletes the database, audio, and model-cache volumes.
+
+### Run the API directly
+
+To run outside Compose, start MySQL and the ML engine separately, set the required environment variables from **Requirements and configuration**, and set `ML_ENGINE_BASE_URL` to the ML engine's reachable URL. Then run the API from the `backend` directory:
 
 ```powershell
 .\mvnw.cmd spring-boot:run

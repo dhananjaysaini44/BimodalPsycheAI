@@ -8,6 +8,7 @@ import com.bimodalpsyche.backend.question.repository.QuestionBankVersionReposito
 import com.bimodalpsyche.backend.question.repository.QuestionVariantRepository;
 import com.bimodalpsyche.backend.session.exception.InvalidSessionStateException;
 import com.bimodalpsyche.backend.session.model.AssessmentSession;
+import com.bimodalpsyche.backend.session.model.SessionPathway;
 import com.bimodalpsyche.backend.session.model.SessionStatus;
 import com.bimodalpsyche.backend.session.model.SessionTurn;
 import com.bimodalpsyche.backend.session.repository.AssessmentSessionRepository;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -27,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -121,6 +125,15 @@ class SessionQuestionServiceTest {
     }
 
     @Test
+    void refusesQuestionBankPromptsForPhq8Sessions() {
+        AssessmentSession session = activeSession();
+        session.setPathway(SessionPathway.PHQ8);
+        when(sessionRepository.findByIdAndUser_Email(SESSION_ID, EMAIL)).thenReturn(Optional.of(session));
+
+        assertThrows(InvalidSessionStateException.class, () -> service.getNextQuestion(SESSION_ID, EMAIL));
+    }
+
+    @Test
     void rejectsQuestionIdsOtherThanTheServerSelectedNextQuestion() {
         AssessmentSession session = activeSession();
         when(turnRepository.findAllBySession_IdOrderByTurnNumberAsc(SESSION_ID)).thenReturn(List.of());
@@ -128,10 +141,39 @@ class SessionQuestionServiceTest {
         assertThrows(InvalidSessionStateException.class, () -> service.requireExpectedQuestion(session, 201L));
     }
 
+    @Test
+    void recordsOneAnsweredPromptAndAdvancesToTheNextTheme() {
+        AssessmentSession session = activeSession();
+        List<SessionTurn> savedTurns = new ArrayList<>();
+        when(sessionRepository.findByIdAndUser_EmailForUpdate(SESSION_ID, EMAIL)).thenReturn(Optional.of(session));
+        when(sessionRepository.findByIdAndUser_Email(SESSION_ID, EMAIL)).thenReturn(Optional.of(session));
+        when(turnRepository.findAllBySession_IdOrderByTurnNumberAsc(SESSION_ID))
+                .thenAnswer(invocation -> List.copyOf(savedTurns));
+        when(variantRepository.findByIdAndTheme_BankVersion_Id(101L, 1L))
+                .thenReturn(Optional.of(variants.getFirst()));
+        when(turnRepository.saveAndFlush(any(SessionTurn.class))).thenAnswer(invocation -> {
+            SessionTurn turn = invocation.getArgument(0);
+            turn.setId(501L);
+            savedTurns.add(turn);
+            return turn;
+        });
+
+        SessionQuestionService.AnsweredQuestionResponse answered =
+                service.answerQuestion(SESSION_ID, EMAIL, 101L);
+        SessionQuestionService.NextQuestionResponse next = service.getNextQuestion(SESSION_ID, EMAIL);
+
+        assertEquals(1, answered.turnNumber());
+        assertEquals(101L, answered.questionVariantId());
+        assertEquals(201L, next.question().id());
+        assertEquals(1, session.getCurrentTurnNumber());
+        verify(sessionRepository).save(session);
+    }
+
     private AssessmentSession activeSession() {
         AssessmentSession session = new AssessmentSession();
         session.setId(SESSION_ID);
         session.setStatus(SessionStatus.IN_PROGRESS);
+        session.setPathway(SessionPathway.VOICE);
         session.setQuestionBankVersion(bank);
         return session;
     }

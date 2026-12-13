@@ -55,29 +55,15 @@ public class User implements UserDetails {
     @Column(nullable = false)
     private MaritalStatus maritalStatus;
 
-    @Column(length = 100)
-    private String jobTitle;
-
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private EmploymentType employmentType;
-
-    @Column(length = 20)
-    private String phoneNumber;
-
-    private Integer workingHoursPerWeek;
 
     @Column(nullable = false)
     private LocalDate dateOfBirth;
 
     @Column(nullable = false)
     private boolean emailVerified;
-
-    @Column(nullable = false)
-    private boolean medicalProfileCompleted;
-
-    @Column(nullable = false)
-    private boolean familyHistoryCompleted;
 
     private LocalDateTime consentAcceptedAt;
 

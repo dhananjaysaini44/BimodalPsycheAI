@@ -14,6 +14,7 @@ from app.schemas.analysis import (
     ModelAnalysisResult,
     MultimodalFusionResponse,
 )
+from app.orchestrator.crisis_detector import check_crisis_signal
 from app.services.model_registry import ModelRegistry
 
 logger = logging.getLogger(__name__)
@@ -271,6 +272,7 @@ def run_multimodal_fusion(
     participant_id: Optional[str] = None,
     response_id: Optional[str] = None,
     use_late_fallback: bool = False,
+    include_crisis_signal: bool = False,
 ) -> MultimodalFusionResponse:
     """
     Executes Priority 4 multimodal inference with dynamic K-chunk classification routing,
@@ -290,10 +292,12 @@ def run_multimodal_fusion(
 
     transcript_source = "none"
     effective_text = text.strip() if text and text.strip() else ""
+    asr_transcript = ""
     if effective_text:
         transcript_source = "provided_text"
     elif signal is not None:
-        effective_text = _transcribe_audio(registry.whisper_model, signal)
+        asr_transcript = _transcribe_audio(registry.whisper_model, signal)
+        effective_text = asr_transcript
         transcript_source = "asr" if effective_text else "asr_empty"
 
     text_pooled: Optional[Dict[str, Any]] = None
@@ -423,6 +427,27 @@ def run_multimodal_fusion(
 
     display_score = _clamp(raw_score, PHQ8_MIN, PHQ8_MAX)
     severity = _score_to_severity(display_score)
+    response_fields = {
+        "score": display_score,
+        "probability": probability,
+        "severity": severity,
+        "explanation": explanation,
+        "raw_score": float(raw_score),
+        "display_score": display_score,
+        "binary_flag": binary_flag,
+        "model_variant": model_variant,
+        "modality_used": modality_used,
+        "quality_status": quality_status,
+        "unimodal_breakdown": unimodal_breakdown,
+        "participant_id": participant_id,
+        "response_id": response_id,
+        "disclaimer": SCREENING_DISCLAIMER,
+    }
+    if include_crisis_signal:
+        response_fields["crisis_detected"] = (
+            check_crisis_signal(asr_transcript) if asr_transcript else False
+        )
+        response_fields["crisis_screening_performed"] = bool(asr_transcript)
 
     logger.info(
         "Multimodal fusion completed: modality=%s quality=%s variant=%s",
@@ -431,19 +456,4 @@ def run_multimodal_fusion(
         model_variant,
     )
 
-    return MultimodalFusionResponse(
-        score=display_score,
-        probability=probability,
-        severity=severity,
-        explanation=explanation,
-        raw_score=float(raw_score),
-        display_score=display_score,
-        binary_flag=binary_flag,
-        model_variant=model_variant,
-        modality_used=modality_used,
-        quality_status=quality_status,
-        unimodal_breakdown=unimodal_breakdown,
-        participant_id=participant_id,
-        response_id=response_id,
-        disclaimer=SCREENING_DISCLAIMER,
-    )
+    return MultimodalFusionResponse(**response_fields)

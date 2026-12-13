@@ -1,6 +1,5 @@
 package com.bimodalpsyche.backend.session.service;
 
-import com.bimodalpsyche.backend.session.model.AudioFile;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -21,24 +20,22 @@ import java.util.UUID;
 @Service
 public class AudioStorageService {
     private static final long DEFAULT_MAX_BYTES = 25L * 1024 * 1024;
-    private static final Set<String> ALLOWED_TYPES = Set.of(
-            "audio/webm", "audio/wav", "audio/x-wav", "audio/mpeg",
-            "audio/mp4", "audio/ogg", "audio/aac");
+    private static final Set<String> ALLOWED_TYPES = Set.of("audio/wav", "audio/x-wav");
 
     private final Path storageRoot;
     private final long maxBytes;
     private final TextEncryptionService encryptionService;
 
     public AudioStorageService(
-            @Value("${app.audio.storage-directory:../audio_files}") String storageDirectory,
-            @Value("${app.audio.max-size-bytes:26214400}") long maxBytes,
+            @Value("${app.audio.storage-directory:./data/audio}") String storageDirectory,
+            @Value("${app.audio.max-session-bytes:104857600}") long maxBytes,
             TextEncryptionService encryptionService) {
         this.storageRoot = Path.of(storageDirectory).toAbsolutePath().normalize();
         this.maxBytes = maxBytes > 0 ? maxBytes : DEFAULT_MAX_BYTES;
         this.encryptionService = encryptionService;
     }
 
-    public StoredAudio store(MultipartFile upload, Long sessionId, Long turnId) {
+    public StoredAudio storeSessionAudio(MultipartFile upload, Long sessionId) {
         if (upload == null || upload.isEmpty()) {
             throw new InvalidAudioUploadException("Audio file is required and must not be empty.");
         }
@@ -47,7 +44,7 @@ public class AudioStorageService {
         }
         String mimeType = normalizedMimeType(upload.getContentType());
         if (!ALLOWED_TYPES.contains(mimeType)) {
-            throw new InvalidAudioUploadException("Unsupported audio type. Use WebM, WAV, MP3, MP4, OGG, or AAC.");
+            throw new InvalidAudioUploadException("Unsupported audio type. Convert recordings to PCM WAV before upload.");
         }
 
         byte[] content;
@@ -59,8 +56,13 @@ public class AudioStorageService {
         if (content.length == 0 || content.length > maxBytes || !matchesSignature(mimeType, content)) {
             throw new InvalidAudioUploadException("Audio file content does not match its declared audio type.");
         }
+        try {
+            PcmWav.parse(content);
+        } catch (IllegalArgumentException ex) {
+            throw new InvalidAudioUploadException("Audio must be mono 16 kHz 16-bit PCM WAV.", ex);
+        }
 
-        String relativePath = sessionId + "/" + turnId + "/audio.enc";
+        String relativePath = sessionId + "/session-audio.enc";
         Path destination = resolve(relativePath);
         try {
             Files.createDirectories(destination.getParent());
@@ -146,19 +148,8 @@ public class AudioStorageService {
     }
 
     private static boolean matchesSignature(String mimeType, byte[] bytes) {
-        return switch (mimeType) {
-            case "audio/wav", "audio/x-wav" -> bytes.length >= 12
-                    && ascii(bytes, 0, "RIFF") && ascii(bytes, 8, "WAVE");
-            case "audio/webm" -> bytes.length >= 4 && (bytes[0] & 0xFF) == 0x1A
-                    && (bytes[1] & 0xFF) == 0x45 && (bytes[2] & 0xFF) == 0xDF && (bytes[3] & 0xFF) == 0xA3;
-            case "audio/ogg" -> bytes.length >= 4 && ascii(bytes, 0, "OggS");
-            case "audio/mp4" -> bytes.length >= 8 && ascii(bytes, 4, "ftyp");
-            case "audio/mpeg" -> bytes.length >= 3 && (ascii(bytes, 0, "ID3")
-                    || ((bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xE0) == 0xE0));
-            case "audio/aac" -> bytes.length >= 2 && (bytes[0] & 0xFF) == 0xFF
-                    && (bytes[1] & 0xF6) == 0xF0;
-            default -> false;
-        };
+        return (mimeType.equals("audio/wav") || mimeType.equals("audio/x-wav"))
+                && bytes.length >= 12 && ascii(bytes, 0, "RIFF") && ascii(bytes, 8, "WAVE");
     }
 
     private static boolean ascii(byte[] bytes, int offset, String value) {
