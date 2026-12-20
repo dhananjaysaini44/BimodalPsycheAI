@@ -5,6 +5,7 @@ import com.bimodalpsyche.backend.assessment.repository.AssessmentAnalysisResultR
 import com.bimodalpsyche.backend.assessment.repository.AssessmentRepository;
 import com.bimodalpsyche.backend.auth.repository.OtpVerificationRepository;
 import com.bimodalpsyche.backend.auth.repository.RefreshTokenRepository;
+import com.bimodalpsyche.backend.auth.model.AccountSecurityAction;
 import com.bimodalpsyche.backend.auth.service.OtpService;
 import com.bimodalpsyche.backend.session.model.AssessmentSession;
 import com.bimodalpsyche.backend.session.model.SessionAudioFile;
@@ -107,7 +108,8 @@ public class UserAccountService {
     public void changePassword(String email, ChangePasswordRequest request) {
         User user = findUserForUpdate(email);
         verifyPassword(user, request.getCurrentPassword());
-        otpService.verifyAndConsumeAccountActionOtp(email, request.getOtp());
+        otpService.verifyAndConsumeAccountActionOtp(
+                email, request.getOtp(), AccountSecurityAction.PASSWORD_CHANGE);
         otpVerificationRepository.deleteByEmail(email);
         user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         userRepository.save(user);
@@ -118,7 +120,8 @@ public class UserAccountService {
     public void deleteAccount(String email, String currentPassword, String otp) {
         User user = findUserForUpdate(email);
         verifyPassword(user, currentPassword);
-        otpService.verifyAndConsumeAccountActionOtp(email, otp);
+        otpService.verifyAndConsumeAccountActionOtp(
+                email, otp, AccountSecurityAction.ACCOUNT_DELETION);
         otpVerificationRepository.deleteByEmail(email);
 
         List<AssessmentSession> sessions = sessionRepository.findAllByUser_Id(user.getId());
@@ -169,9 +172,9 @@ public class UserAccountService {
     }
 
     @Transactional
-    public String sendAccountActionOtp(String email) {
+    public String sendAccountActionOtp(String email, AccountSecurityAction action) {
         findUserForUpdate(email);
-        return otpService.sendAccountActionOtp(email);
+        return otpService.sendAccountActionOtp(email, action);
     }
 
     private void deleteStoredAudio(List<Long> sessionIds) {

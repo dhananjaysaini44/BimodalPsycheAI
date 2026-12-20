@@ -3,6 +3,7 @@ package com.bimodalpsyche.backend.user.service;
 import com.bimodalpsyche.backend.assessment.repository.AssessmentAnalysisResultRepository;
 import com.bimodalpsyche.backend.assessment.repository.AssessmentRepository;
 import com.bimodalpsyche.backend.auth.service.OtpService;
+import com.bimodalpsyche.backend.auth.model.AccountSecurityAction;
 import com.bimodalpsyche.backend.auth.repository.OtpVerificationRepository;
 import com.bimodalpsyche.backend.auth.repository.RefreshTokenRepository;
 import com.bimodalpsyche.backend.session.model.AssessmentSession;
@@ -14,6 +15,7 @@ import com.bimodalpsyche.backend.session.repository.SessionTurnRepository;
 import com.bimodalpsyche.backend.session.repository.TurnAnalysisRepository;
 import com.bimodalpsyche.backend.session.service.AudioStorageService;
 import com.bimodalpsyche.backend.user.dto.UpdateProfileRequest;
+import com.bimodalpsyche.backend.user.dto.ChangePasswordRequest;
 import com.bimodalpsyche.backend.user.model.EmploymentType;
 import com.bimodalpsyche.backend.user.model.Gender;
 import com.bimodalpsyche.backend.user.model.MaritalStatus;
@@ -141,10 +143,33 @@ class UserAccountServiceTest {
         when(sessionRepository.findAllByUser_Id(user.getId())).thenReturn(List.of());
         service.deleteAccount(EMAIL, "correct", "123456");
 
-        verify(otpService).verifyAndConsumeAccountActionOtp(EMAIL, "123456");
+        verify(otpService).verifyAndConsumeAccountActionOtp(
+                EMAIL, "123456", AccountSecurityAction.ACCOUNT_DELETION);
         verify(refreshTokenRepository).deleteByUser(user);
         verify(otpVerificationRepository).deleteByEmail(EMAIL);
         verify(userRepository).delete(user);
+    }
+
+    @Test
+    void passwordChangeRequiresPasswordChangeCode() throws Exception {
+        User user = new User();
+        user.setEmail(EMAIL);
+        user.setPassword("encoded-password");
+        ChangePasswordRequest request = new ChangePasswordRequest();
+        ReflectionTestUtils.setField(request, "currentPassword", "correct");
+        ReflectionTestUtils.setField(request, "newPassword", "new-password");
+        ReflectionTestUtils.setField(request, "otp", "123456");
+        when(userRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("correct", user.getPassword())).thenReturn(true);
+        when(passwordEncoder.encode("new-password")).thenReturn("new-encoded-password");
+        when(userRepository.save(user)).thenReturn(user);
+
+        service.changePassword(EMAIL, request);
+
+        verify(otpService).verifyAndConsumeAccountActionOtp(
+                EMAIL, "123456", AccountSecurityAction.PASSWORD_CHANGE);
+        verify(otpVerificationRepository).deleteByEmail(EMAIL);
+        verify(refreshTokenRepository).deleteByUser(user);
     }
 
     @Test

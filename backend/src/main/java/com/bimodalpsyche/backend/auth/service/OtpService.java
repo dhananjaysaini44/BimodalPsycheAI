@@ -4,6 +4,7 @@ import com.bimodalpsyche.backend.auth.dto.OtpVerificationRequest;
 import com.bimodalpsyche.backend.auth.dto.SendOtpRequest;
 import com.bimodalpsyche.backend.auth.exception.InvalidOtpException;
 import com.bimodalpsyche.backend.auth.exception.TooManyRequestsException;
+import com.bimodalpsyche.backend.auth.model.AccountSecurityAction;
 import com.bimodalpsyche.backend.auth.model.OtpVerification;
 import com.bimodalpsyche.backend.auth.repository.OtpVerificationRepository;
 import com.bimodalpsyche.backend.auth.security.TokenHashUtil;
@@ -24,7 +25,6 @@ public class OtpService {
     // How long a verified email may be used to complete registration
     public static final int REGISTRATION_WINDOW_MINUTES = 15;
     private static final String REGISTRATION_PURPOSE = "REGISTRATION";
-    private static final String ACCOUNT_ACTION_PURPOSE = "ACCOUNT_ACTION";
 
     private final UserRepository userRepository;
     private final OtpVerificationRepository otpVerificationRepository;
@@ -109,7 +109,7 @@ public class OtpService {
     }
 
     @Transactional
-    public String sendAccountActionOtp(String email) {
+    public String sendAccountActionOtp(String email, AccountSecurityAction action) {
         if (userRepository.findByEmail(email).isEmpty()) {
             throw new InvalidOtpException("Could not send an account verification code.");
         }
@@ -126,30 +126,34 @@ public class OtpService {
         verification.setEmail(email);
         verification.setExpiryTime(LocalDateTime.now().plusMinutes(OTP_VALIDITY_MINUTES));
         verification.setOtpHash(TokenHashUtil.hash(otp));
-        verification.setPurpose(ACCOUNT_ACTION_PURPOSE);
+        verification.setPurpose(action.name());
         verification.setVerified(false);
         verification.setAttemptCount(0);
 
         otpVerificationRepository.save(verification);
         emailClient.send(
                 email,
-                "PsycheAI account security code",
-                "Your account security code is: " + otp + "\n\n"
+                "PsycheAI " + action.label() + " verification code",
+                "Your " + action.label() + " verification code is: " + otp + "\n\n"
+                        + "This code can authorize " + action.label() + " only. "
                         + "It expires in " + OTP_VALIDITY_MINUTES + " minutes. Do not share this code."
         );
-        return "Account verification code sent";
+        return "Verification code sent for " + action.label();
     }
 
     @org.springframework.transaction.annotation.Transactional(
             propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW,
             noRollbackFor = InvalidOtpException.class)
-    public void verifyAndConsumeAccountActionOtp(String email, String otp) {
+    public void verifyAndConsumeAccountActionOtp(
+            String email,
+            String otp,
+            AccountSecurityAction expectedAction) {
         OtpVerification verification = otpVerificationRepository.findByEmailForUpdate(email)
-                .orElseThrow(() -> new InvalidOtpException("Invalid or expired account verification code."));
-        if (!ACCOUNT_ACTION_PURPOSE.equals(verification.getPurpose())
+                .orElseThrow(() -> new InvalidOtpException("Invalid OTP"));
+        if (!expectedAction.name().equals(verification.getPurpose())
                 || verification.getOtpHash() == null
                 || verification.getExpiryTime().isBefore(LocalDateTime.now())) {
-            throw new InvalidOtpException("Invalid or expired account verification code.");
+            throw new InvalidOtpException("Invalid OTP");
         }
 
         if (!TokenHashUtil.matches(otp, verification.getOtpHash())) {
@@ -159,7 +163,7 @@ public class OtpService {
                 verification.setPurpose(null);
             }
             otpVerificationRepository.save(verification);
-            throw new InvalidOtpException("Invalid account verification code.");
+            throw new InvalidOtpException("Invalid OTP");
         }
 
         verification.setOtpHash(null);

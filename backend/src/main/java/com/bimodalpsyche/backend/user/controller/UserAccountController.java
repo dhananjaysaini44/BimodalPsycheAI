@@ -2,6 +2,7 @@ package com.bimodalpsyche.backend.user.controller;
 
 import com.bimodalpsyche.backend.user.dto.ChangePasswordRequest;
 import com.bimodalpsyche.backend.user.dto.DeleteAccountRequest;
+import com.bimodalpsyche.backend.user.dto.SendAccountSecurityOtpRequest;
 import com.bimodalpsyche.backend.user.dto.UpdateProfileRequest;
 import com.bimodalpsyche.backend.user.service.UserAccountService;
 import com.bimodalpsyche.backend.user.service.UserAccountService.ProfileResponse;
@@ -58,8 +59,11 @@ public class UserAccountController {
     }
 
     @PostMapping("/security/send-otp")
-    public ResponseEntity<String> sendSecurityOtp(@AuthenticationPrincipal UserDetails user) {
-        return ResponseEntity.ok(userAccountService.sendAccountActionOtp(user.getUsername()));
+    public ResponseEntity<String> sendSecurityOtp(
+            @AuthenticationPrincipal UserDetails user,
+            @Valid @RequestBody SendAccountSecurityOtpRequest request) {
+        return ResponseEntity.ok(
+                userAccountService.sendAccountActionOtp(user.getUsername(), request.getAction()));
     }
 
     @DeleteMapping("/account")

@@ -5,11 +5,13 @@ import com.bimodalpsyche.backend.user.model.Gender;
 import com.bimodalpsyche.backend.user.model.MaritalStatus;
 import jakarta.validation.constraints.*;
 import lombok.Getter;
+import lombok.Setter;
 
 import java.time.LocalDate;
 import java.util.Locale;
 
 @Getter
+@Setter
 public class RegisterRequest {
 
     @NotBlank(message = "Email cannot be blank")

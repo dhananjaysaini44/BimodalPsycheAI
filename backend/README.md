@@ -37,7 +37,7 @@ Implemented HTTP endpoints:
 | `GET` | `/session/{sessionId}/assessment` | Access JWT | Read a previously generated assessment result. |
 | `GET` | `/user/profile` | Access JWT | Read the authenticated user's profile; email is returned but immutable. |
 | `PUT` | `/user/profile` | Access JWT | Update editable profile and demographic fields without changing email or consent/security state. |
-| `POST` | `/user/security/send-otp` | Access JWT | Send a one-time email code for password change or account deletion. |
+| `POST` | `/user/security/send-otp` | Access JWT | Send a one-time email code bound to either password change or account deletion. |
 | `PUT` | `/user/password` | Access JWT | Change the password after verifying the current password; revokes refresh sessions. |
 | `DELETE` | `/user/account` | Access JWT | Permanently delete the account and its associated data after password confirmation. |
 
@@ -113,7 +113,7 @@ Access tokens last 15 minutes. The refresh token is rotated on each successful r
 
 The enum values are `gender`: `MALE`, `FEMALE`, `OTHERS`; `maritalStatus`: `SINGLE`, `MARRIED`, `DIVORCED`, `WIDOWED`; `employmentType`: `STUDENT`, `SELF_EMPLOYED`, `EMPLOYED`, `UNEMPLOYED`, `OTHERS`, `RETIRED`. A successful profile update returns HTTP 200 with the saved profile; invalid fields return HTTP 400.
 
-Before changing the password or deleting the account, request a one-time email code with `POST /user/security/send-otp`. The authenticated account's email receives a six-digit code. Codes expire after five minutes, have a 60-second resend cooldown, and are single-use; failed verification attempts are limited.
+Before changing the password or deleting the account, request an action-specific email code with `POST /user/security/send-otp`. Include `{"action":"PASSWORD_CHANGE"}` to change the password or `{"action":"ACCOUNT_DELETION"}` to delete the account. The authenticated account's email receives a six-digit code that is valid only for the requested action. Codes expire after five minutes, have a 60-second resend cooldown, and are single-use; failed verification attempts are limited. Requesting a code for another action replaces the previous code.
 
 To change the password, call `PUT /user/password` with the current password, new password, and email code:
 
@@ -125,7 +125,7 @@ To change the password, call `PUT /user/password` with the current password, new
 }
 ```
 
-The current password and a valid email code are both required. A successful password change invalidates the account's refresh session; sign in again with the new password.
+The current password and a `PASSWORD_CHANGE` code are both required. An `ACCOUNT_DELETION` code cannot change the password. A successful password change invalidates the account's refresh session; sign in again with the new password.
 
 To permanently delete an account, call `DELETE /user/account` with:
 
@@ -136,7 +136,7 @@ To permanently delete an account, call `DELETE /user/account` with:
 }
 ```
 
-The backend removes the account's assessment history, session turns and analyses, crisis events, encrypted audio metadata, OTP record, and refresh session in one database transaction. The account's audio-storage directory (including orphan files) is removed after the database transaction commits. On success the endpoint returns HTTP 204 and expires the refresh cookie. Audio-file cleanup failures are logged for operational follow-up; they do not restore the already deleted account. This deletion is permanent and cannot be undone.
+The request requires an `ACCOUNT_DELETION` code; a `PASSWORD_CHANGE` code cannot delete the account. The backend removes the account's assessment history, session turns and analyses, crisis events, encrypted audio metadata, OTP record, and refresh session in one database transaction. The account's audio-storage directory (including orphan files) is removed after the database transaction commits. On success the endpoint returns HTTP 204 and expires the refresh cookie. Audio-file cleanup failures are logged for operational follow-up; they do not restore the already deleted account. This deletion is permanent and cannot be undone.
 
 The frontend keeps access tokens in JavaScript memory only; they are not written to `localStorage` or `sessionStorage` and are cleared on logout. A full page reload obtains a fresh access token through the `HttpOnly` refresh cookie. Protected API calls also attempt one refresh when the access token is missing or receives HTTP 401, then retry the original request once. Concurrent refresh attempts within the same page share one in-flight refresh request. Postman can retain the refresh cookie in its cookie jar; do not paste real credentials or token values into shared collections or source control.
 
@@ -604,13 +604,19 @@ Headers: `Authorization: Bearer {{accessToken}}`.
 
 Expected: HTTP 204 with no body. A subsequent `GET /session/{{sessionId}}` returns HTTP 404.
 
-### 18. Request an account-action OTP
+### 18. Request a password-change code
 
 `POST {{baseUrl}}/user/security/send-otp`
 
 Headers: `Authorization: Bearer {{accessToken}}`.
 
-No request body. Expected: HTTP 200; copy the actual six-digit code from the account email inbox into `otp`. Codes are single-use, expire after five minutes, and have a 60-second resend cooldown.
+```json
+{
+  "action": "PASSWORD_CHANGE"
+}
+```
+
+Expected: HTTP 200; copy the six-digit code from the account email inbox into `otp`. This code is valid only for password change, is single-use, expires after five minutes, and has a 60-second resend cooldown.
 
 ### 19. Change the password (optional)
 
@@ -626,7 +632,7 @@ Headers: `Authorization: Bearer {{accessToken}}`.
 }
 ```
 
-Request a fresh account-action OTP immediately before this request. Expected: HTTP 204 with no body and an expired refresh cookie. The change revokes refresh sessions; log in again with `newPassword` and update `testPassword` in the local Postman environment before continuing.
+Request a fresh `PASSWORD_CHANGE` code immediately before this request. Expected: HTTP 204 with no body and an expired refresh cookie. The change revokes refresh sessions; log in again with `newPassword` and update `testPassword` in the local Postman environment before continuing.
 
 ### 20. Logout
 
@@ -644,7 +650,7 @@ Headers: `Authorization: Bearer {{accessToken}}`.
 
 If you already tested logout, log in again first to obtain a valid access token and refresh cookie.
 
-Request a fresh account-action OTP immediately before this request, then send:
+Request an `ACCOUNT_DELETION` code immediately before this request. If you have just requested a password-change code, wait until the resend cooldown expires before requesting the deletion code; the newly issued code replaces the previous one. Then send:
 
 ```json
 {
@@ -718,7 +724,9 @@ To test consent validation, verify a different fresh email, then send the regula
 | `PUT /user/profile` | Omit a required profile field, use an invalid enum, or submit a future birth date. | `400 Bad Request`. |
 | `PUT /user/password` | Use an incorrect current password, invalid/expired OTP, or a new password shorter than eight characters. | `401 Unauthorized` for incorrect credentials; `400 Bad Request` for invalid input/OTP. |
 | `DELETE /user/account` | Use an incorrect current password, invalid/expired OTP, or OTP with fewer than six digits. | `401 Unauthorized` for incorrect credentials; `400 Bad Request` for invalid input/OTP. |
-| `POST /user/security/send-otp` | Request another account-action code within 60 seconds. | `429 Too Many Requests`. |
+| `PUT /user/password` | Submit an `ACCOUNT_DELETION` code. | `400 Bad Request`; the action-specific code is rejected and remains valid for account deletion until it expires or is replaced. |
+| `DELETE /user/account` | Submit a `PASSWORD_CHANGE` code. | `400 Bad Request`; the action-specific code is rejected and remains valid for password change until it expires or is replaced. |
+| `POST /user/security/send-otp` | Request another action-specific code within 60 seconds. | `429 Too Many Requests`. |
 | `DELETE /session/{sessionId}` | Use a nonexistent session ID or one owned by another test account. | `404 Not Found`. |
 
 ### Session and question-flow errors
