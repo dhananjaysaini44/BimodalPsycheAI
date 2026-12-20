@@ -46,8 +46,9 @@ Every session has exactly one required pathway (`VOICE` or `PHQ8`), which cannot
 ## Requirements and configuration
 
 - Java 27 and the included Maven wrapper (`mvnw.cmd` on Windows).
-- MySQL database, configured with `DB_URL`, `MYSQLUSER`, and `MYSQLPASSWORD`.
-- Email delivery configured with `MAIL_USERNAME` and `MAIL_PASSWORD`; send-OTP requires a functioning mail provider.
+- PostgreSQL database (Neon is supported), configured with `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`. `DB_URL` must be a PostgreSQL JDBC URL and use Neon TLS, for example `jdbc:postgresql://<Neon-host>/<database>?sslmode=require`.
+- Docker Compose reads `NEON_DB_URL`, `NEON_DB_USERNAME`, and `NEON_DB_PASSWORD` from the root `.env` and maps them to the backend's `DB_*` variables.
+- Email delivery uses the Brevo transactional email API, configured with `BREVO_API_KEY` and `MAIL_FROM` (a verified sender address). Send-OTP requires a functioning Brevo account and valid API key.
 - `JWT_SECRET` must be Base64-encoded key material of at least 256 bits. Provide it through the environment; do not commit it.
 - `ENCRYPTION_KEY` must be Base64-encoded 32-byte AES key material. Generate a unique key for the environment and keep it outside source control; encrypted session responses cannot be recovered if this key is lost.
 - `ML_ENGINE_BASE_URL` defaults to `http://localhost:8000`; point it at the ML service reachable by the backend.
@@ -70,7 +71,7 @@ Generate a development encryption key in PowerShell with:
 
 ### Database schema
 
-The current MySQL database has already been updated for the supported VOICE and PHQ-8 pathways. Hibernate's `spring.jpa.hibernate.ddl-auto=update` creates or updates tables and columns from the current entities when the backend starts. No SQL migration runner or migration scripts are used. This project setup assumes the current database schema is the one that will be used; if deploying to a separate existing database, review its schema before switching the backend to it.
+The backend uses PostgreSQL. Hibernate's `spring.jpa.hibernate.ddl-auto=update` creates or updates tables and columns from the current entities when the backend starts. No SQL migration runner or migration scripts are used. Neon is a separate database: existing MySQL data is not transferred automatically, so migrate any data you need before switching and review the resulting PostgreSQL schema.
 
 ## Authentication and token behavior
 

@@ -12,8 +12,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -34,13 +32,13 @@ class OtpServiceAccountActionTest {
     @Mock
     private OtpVerificationRepository otpVerificationRepository;
     @Mock
-    private JavaMailSender mailSender;
+    private BrevoEmailClient emailClient;
 
     private OtpService service;
 
     @BeforeEach
     void setUp() {
-        service = new OtpService(userRepository, otpVerificationRepository, mailSender);
+        service = new OtpService(userRepository, otpVerificationRepository, emailClient);
     }
 
     @Test
@@ -51,10 +49,14 @@ class OtpServiceAccountActionTest {
         assertEquals("Account verification code sent", service.sendAccountActionOtp(EMAIL));
 
         ArgumentCaptor<OtpVerification> savedOtp = ArgumentCaptor.forClass(OtpVerification.class);
-        ArgumentCaptor<SimpleMailMessage> sentEmail = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(otpVerificationRepository).save(savedOtp.capture());
-        verify(mailSender).send(sentEmail.capture());
-        String code = sentEmail.getValue().getText().split("\\s+")[5];
+        ArgumentCaptor<String> sentEmailBody = ArgumentCaptor.forClass(String.class);
+        verify(emailClient).send(
+                org.mockito.ArgumentMatchers.eq(EMAIL),
+                org.mockito.ArgumentMatchers.eq("PsycheAI account security code"),
+                sentEmailBody.capture()
+        );
+        String code = sentEmailBody.getValue().split("\\s+")[5];
         assertEquals("ACCOUNT_ACTION", savedOtp.getValue().getPurpose());
         assertEquals(TokenHashUtil.hash(code), savedOtp.getValue().getOtpHash());
         assertNotEquals(code, savedOtp.getValue().getOtpHash());

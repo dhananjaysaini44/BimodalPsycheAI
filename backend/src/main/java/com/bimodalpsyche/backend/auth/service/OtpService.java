@@ -10,8 +10,6 @@ import com.bimodalpsyche.backend.auth.security.TokenHashUtil;
 import com.bimodalpsyche.backend.user.exception.UserAlreadyExistsException;
 import com.bimodalpsyche.backend.user.repository.UserRepository;
 import jakarta.transaction.Transactional;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
@@ -30,13 +28,17 @@ public class OtpService {
 
     private final UserRepository userRepository;
     private final OtpVerificationRepository otpVerificationRepository;
-    private final JavaMailSender mailSender;
+    private final BrevoEmailClient emailClient;
     private final SecureRandom secureRandom=new SecureRandom();
 
-    public OtpService(UserRepository userRepository, OtpVerificationRepository otpVerificationRepository, JavaMailSender mailSender){
+    public OtpService(
+            UserRepository userRepository,
+            OtpVerificationRepository otpVerificationRepository,
+            BrevoEmailClient emailClient
+    ){
         this.userRepository=userRepository;
         this.otpVerificationRepository=otpVerificationRepository;
-        this.mailSender=mailSender;
+        this.emailClient=emailClient;
     }
 
     @Transactional
@@ -62,12 +64,12 @@ public class OtpService {
         verification.setPurpose(REGISTRATION_PURPOSE);
         verification.setAttemptCount(0);
 
-        SimpleMailMessage message=new SimpleMailMessage();
-        message.setTo(email);
-        message.setSubject("OTP Verification");
-        message.setText("Your OTP is: " + otp + "\n\n" + "This OTP is valid for " + OTP_VALIDITY_MINUTES + " minutes only.");
         otpVerificationRepository.save(verification);
-        mailSender.send(message);
+        emailClient.send(
+                email,
+                "OTP Verification",
+                "Your OTP is: " + otp + "\n\n" + "This OTP is valid for " + OTP_VALIDITY_MINUTES + " minutes only."
+        );
         return "Otp Sent Successfully";
     }
 
@@ -128,13 +130,13 @@ public class OtpService {
         verification.setVerified(false);
         verification.setAttemptCount(0);
 
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setTo(email);
-        message.setSubject("PsycheAI account security code");
-        message.setText("Your account security code is: " + otp + "\n\n"
-                + "It expires in " + OTP_VALIDITY_MINUTES + " minutes. Do not share this code.");
         otpVerificationRepository.save(verification);
-        mailSender.send(message);
+        emailClient.send(
+                email,
+                "PsycheAI account security code",
+                "Your account security code is: " + otp + "\n\n"
+                        + "It expires in " + OTP_VALIDITY_MINUTES + " minutes. Do not share this code."
+        );
         return "Account verification code sent";
     }
 
