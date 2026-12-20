@@ -33,6 +33,10 @@ public class AssessmentSession {
     @Column(nullable = false)
     private SessionStatus status;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private SessionPathway pathway;
+
     @Column(nullable = false)
     private int currentTurnNumber;
 

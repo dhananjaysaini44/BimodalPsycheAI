@@ -1,6 +1,7 @@
 package com.bimodalpsyche.backend.auth.service;
 
 import com.bimodalpsyche.backend.auth.exception.InvalidOtpException;
+import com.bimodalpsyche.backend.auth.model.AccountSecurityAction;
 import com.bimodalpsyche.backend.auth.model.OtpVerification;
 import com.bimodalpsyche.backend.auth.repository.OtpVerificationRepository;
 import com.bimodalpsyche.backend.auth.security.TokenHashUtil;
@@ -12,8 +13,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -23,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -34,13 +34,13 @@ class OtpServiceAccountActionTest {
     @Mock
     private OtpVerificationRepository otpVerificationRepository;
     @Mock
-    private JavaMailSender mailSender;
+    private BrevoEmailClient emailClient;
 
     private OtpService service;
 
     @BeforeEach
     void setUp() {
-        service = new OtpService(userRepository, otpVerificationRepository, mailSender);
+        service = new OtpService(userRepository, otpVerificationRepository, emailClient);
     }
 
     @Test
@@ -48,24 +48,32 @@ class OtpServiceAccountActionTest {
         when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(new User()));
         when(otpVerificationRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.empty());
 
-        assertEquals("Account verification code sent", service.sendAccountActionOtp(EMAIL));
+        assertEquals(
+                "Verification code sent for password change",
+                service.sendAccountActionOtp(EMAIL, AccountSecurityAction.PASSWORD_CHANGE));
 
         ArgumentCaptor<OtpVerification> savedOtp = ArgumentCaptor.forClass(OtpVerification.class);
-        ArgumentCaptor<SimpleMailMessage> sentEmail = ArgumentCaptor.forClass(SimpleMailMessage.class);
         verify(otpVerificationRepository).save(savedOtp.capture());
-        verify(mailSender).send(sentEmail.capture());
-        String code = sentEmail.getValue().getText().split("\\s+")[5];
-        assertEquals("ACCOUNT_ACTION", savedOtp.getValue().getPurpose());
+        ArgumentCaptor<String> sentEmailBody = ArgumentCaptor.forClass(String.class);
+        verify(emailClient).send(
+                org.mockito.ArgumentMatchers.eq(EMAIL),
+                org.mockito.ArgumentMatchers.eq("PsycheAI password change verification code"),
+                sentEmailBody.capture()
+        );
+        String code = sentEmailBody.getValue().split("is: ")[1].split("\\s+")[0];
+        assertEquals(AccountSecurityAction.PASSWORD_CHANGE.name(), savedOtp.getValue().getPurpose());
         assertEquals(TokenHashUtil.hash(code), savedOtp.getValue().getOtpHash());
         assertNotEquals(code, savedOtp.getValue().getOtpHash());
     }
 
     @Test
-    void consumesAValidAccountActionCodeOnce() {
-        OtpVerification verification = validAccountOtp("123456");
+    void consumesAValidActionCodeOnce() {
+        OtpVerification verification = validAccountOtp(
+                "123456", AccountSecurityAction.ACCOUNT_DELETION);
         when(otpVerificationRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(verification));
 
-        service.verifyAndConsumeAccountActionOtp(EMAIL, "123456");
+        service.verifyAndConsumeAccountActionOtp(
+                EMAIL, "123456", AccountSecurityAction.ACCOUNT_DELETION);
 
         assertNull(verification.getOtpHash());
         assertNull(verification.getPurpose());
@@ -73,13 +81,31 @@ class OtpServiceAccountActionTest {
     }
 
     @Test
+    void passwordChangeCodeCannotAuthorizeAccountDeletion() {
+        OtpVerification verification = validAccountOtp(
+                "123456", AccountSecurityAction.PASSWORD_CHANGE);
+        when(otpVerificationRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(verification));
+
+        InvalidOtpException exception = assertThrows(InvalidOtpException.class,
+                () -> service.verifyAndConsumeAccountActionOtp(
+                        EMAIL, "123456", AccountSecurityAction.ACCOUNT_DELETION));
+
+        assertEquals("Invalid OTP", exception.getMessage());
+        assertEquals(AccountSecurityAction.PASSWORD_CHANGE.name(), verification.getPurpose());
+        assertEquals(TokenHashUtil.hash("123456"), verification.getOtpHash());
+        verify(otpVerificationRepository, never()).save(verification);
+    }
+
+    @Test
     void burnsTheCodeAfterFiveIncorrectAttempts() {
-        OtpVerification verification = validAccountOtp("123456");
+        OtpVerification verification = validAccountOtp(
+                "123456", AccountSecurityAction.PASSWORD_CHANGE);
         when(otpVerificationRepository.findByEmailForUpdate(EMAIL)).thenReturn(Optional.of(verification));
 
         for (int attempt = 0; attempt < 5; attempt++) {
             assertThrows(InvalidOtpException.class,
-                    () -> service.verifyAndConsumeAccountActionOtp(EMAIL, "654321"));
+                    () -> service.verifyAndConsumeAccountActionOtp(
+                            EMAIL, "654321", AccountSecurityAction.PASSWORD_CHANGE));
         }
 
         assertEquals(5, verification.getAttemptCount());
@@ -88,10 +114,10 @@ class OtpServiceAccountActionTest {
         verify(otpVerificationRepository, org.mockito.Mockito.times(5)).save(verification);
     }
 
-    private static OtpVerification validAccountOtp(String code) {
+    private static OtpVerification validAccountOtp(String code, AccountSecurityAction action) {
         OtpVerification verification = new OtpVerification();
         verification.setEmail(EMAIL);
-        verification.setPurpose("ACCOUNT_ACTION");
+        verification.setPurpose(action.name());
         verification.setOtpHash(TokenHashUtil.hash(code));
         verification.setExpiryTime(LocalDateTime.now().plusMinutes(5));
         verification.setAttemptCount(0);

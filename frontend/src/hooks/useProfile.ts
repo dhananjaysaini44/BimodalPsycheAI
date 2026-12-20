@@ -1,4 +1,7 @@
+import { useAuthContext } from "@/context/AuthContext";
+
 export function useProfile() {
-  return {};
+  const { profile, reloadProfile, isLoading } = useAuthContext();
+  return { profile, reloadProfile, isLoading };
 }
 

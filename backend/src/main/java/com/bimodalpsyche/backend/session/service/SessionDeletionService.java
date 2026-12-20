@@ -3,14 +3,14 @@ package com.bimodalpsyche.backend.session.service;
 import com.bimodalpsyche.backend.assessment.model.Assessment;
 import com.bimodalpsyche.backend.assessment.repository.AssessmentAnalysisResultRepository;
 import com.bimodalpsyche.backend.assessment.repository.AssessmentRepository;
-import com.bimodalpsyche.backend.assessment.repository.AssessmentSignalRepository;
 import com.bimodalpsyche.backend.session.exception.SessionNotFoundException;
 import com.bimodalpsyche.backend.session.model.AssessmentSession;
-import com.bimodalpsyche.backend.session.model.AudioFile;
+import com.bimodalpsyche.backend.session.model.SessionAudioFile;
 import com.bimodalpsyche.backend.session.model.SessionTurn;
 import com.bimodalpsyche.backend.session.repository.AssessmentSessionRepository;
-import com.bimodalpsyche.backend.session.repository.AudioFileRepository;
 import com.bimodalpsyche.backend.session.repository.CrisisEventRepository;
+import com.bimodalpsyche.backend.session.repository.Phq8AnswerRepository;
+import com.bimodalpsyche.backend.session.repository.SessionAudioFileRepository;
 import com.bimodalpsyche.backend.session.repository.SessionTurnRepository;
 import com.bimodalpsyche.backend.session.repository.TurnAnalysisRepository;
 import lombok.extern.slf4j.Slf4j;
@@ -26,32 +26,32 @@ import java.util.List;
 public class SessionDeletionService {
     private final AssessmentSessionRepository sessionRepository;
     private final SessionTurnRepository turnRepository;
-    private final AudioFileRepository audioFileRepository;
+    private final SessionAudioFileRepository sessionAudioFileRepository;
     private final TurnAnalysisRepository turnAnalysisRepository;
     private final CrisisEventRepository crisisEventRepository;
+    private final Phq8AnswerRepository phq8AnswerRepository;
     private final AssessmentRepository assessmentRepository;
     private final AssessmentAnalysisResultRepository analysisResultRepository;
-    private final AssessmentSignalRepository assessmentSignalRepository;
     private final AudioStorageService audioStorageService;
 
     public SessionDeletionService(
             AssessmentSessionRepository sessionRepository,
             SessionTurnRepository turnRepository,
-            AudioFileRepository audioFileRepository,
+            SessionAudioFileRepository sessionAudioFileRepository,
             TurnAnalysisRepository turnAnalysisRepository,
             CrisisEventRepository crisisEventRepository,
+            Phq8AnswerRepository phq8AnswerRepository,
             AssessmentRepository assessmentRepository,
             AssessmentAnalysisResultRepository analysisResultRepository,
-            AssessmentSignalRepository assessmentSignalRepository,
             AudioStorageService audioStorageService) {
         this.sessionRepository = sessionRepository;
         this.turnRepository = turnRepository;
-        this.audioFileRepository = audioFileRepository;
+        this.sessionAudioFileRepository = sessionAudioFileRepository;
         this.turnAnalysisRepository = turnAnalysisRepository;
         this.crisisEventRepository = crisisEventRepository;
+        this.phq8AnswerRepository = phq8AnswerRepository;
         this.assessmentRepository = assessmentRepository;
         this.analysisResultRepository = analysisResultRepository;
-        this.assessmentSignalRepository = assessmentSignalRepository;
         this.audioStorageService = audioStorageService;
     }
 
@@ -61,18 +61,17 @@ public class SessionDeletionService {
                 .orElseThrow(() -> new SessionNotFoundException("Session not found"));
 
         List<SessionTurn> turns = turnRepository.findAllBySession_IdOrderByTurnNumberAsc(sessionId);
-        List<AudioFile> audioFiles = audioFileRepository.findAllByTurn_Session_IdOrderByTurn_TurnNumberAsc(sessionId);
         List<Assessment> assessments = assessmentRepository.findAllBySession_IdIn(List.of(sessionId));
         List<Long> turnIds = turns.stream().map(SessionTurn::getId).toList();
         List<Long> assessmentIds = assessments.stream().map(Assessment::getId).toList();
 
         crisisEventRepository.deleteAllBySession_Id(sessionId);
+        phq8AnswerRepository.deleteAllBySession_Id(sessionId);
         if (!assessmentIds.isEmpty()) {
-            assessmentSignalRepository.deleteAllByAssessment_IdIn(assessmentIds);
             analysisResultRepository.deleteAllByAssessment_IdIn(assessmentIds);
             assessmentRepository.deleteAll(assessments);
         }
-        audioFileRepository.deleteAll(audioFiles);
+        sessionAudioFileRepository.findBySession_Id(sessionId).ifPresent(sessionAudioFileRepository::delete);
         if (!turnIds.isEmpty()) {
             turnAnalysisRepository.deleteAllByTurn_IdIn(turnIds);
             turnRepository.deleteAll(turns);

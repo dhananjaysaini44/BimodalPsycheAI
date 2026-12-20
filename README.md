@@ -20,7 +20,7 @@ For visual workflows and data structures, see [`docs/diagrams/`](docs/diagrams/)
   <img src="https://img.shields.io/badge/Java-27-ED8B00.svg?style=flat&logo=openjdk&logoColor=white" alt="Java" />
   <img src="https://img.shields.io/badge/TypeScript-5.x-3178C6.svg?style=flat&logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/JavaScript-ES2024-F7DF1E.svg?style=flat&logo=javascript&logoColor=black" alt="JavaScript" />
-  <img src="https://img.shields.io/badge/SQL-MySQL%20%26%20ANSI%20SQL-4479A1.svg?style=flat&logo=mysql&logoColor=white" alt="SQL" />
+  <img src="https://img.shields.io/badge/SQL-PostgreSQL%20%26%20ANSI%20SQL-4169E1.svg?style=flat&logo=postgresql&logoColor=white" alt="SQL" />
 </p>
 
 ### Backend & API Gateway
@@ -78,7 +78,7 @@ For visual workflows and data structures, see [`docs/diagrams/`](docs/diagrams/)
 
 ### Databases, Testing & Technical Reporting
 <p align="left">
-  <img src="https://img.shields.io/badge/MySQL-8.x-4479A1.svg?style=flat&logo=mysql&logoColor=white" alt="MySQL" />
+  <img src="https://img.shields.io/badge/Neon-PostgreSQL-00E599.svg?style=flat&logo=neon&logoColor=white" alt="Neon PostgreSQL" />
   <img src="https://img.shields.io/badge/H2-In_Memory_Testing-003B57.svg?style=flat&logo=database&logoColor=white" alt="H2 Database" />
   <img src="https://img.shields.io/badge/Pytest-Automated_Testing-0A9EDC.svg?style=flat&logo=pytest&logoColor=white" alt="Pytest" />
   <img src="https://img.shields.io/badge/KaTeX-Math_Rendering-329B8E.svg?style=flat&logo=latex&logoColor=white" alt="KaTeX" />
@@ -234,11 +234,11 @@ BimodalPsycheAI/
 ### 1. Prerequisites
 * **Java**: JDK 27 (`java -version`)
 * **Python**: Python 3.10–3.13 with `pip`
-* **MySQL**: MySQL Server 8.x on port `3306`
+* **Database**: PostgreSQL (Neon or local PostgreSQL)
 * **Node.js**: Node 18+ and `npm`
 
 ### 2. Backend Service (Spring Boot 4)
-Configure environment variables (`DB_URL`, `MYSQLUSER`, `MYSQLPASSWORD`, `JWT_SECRET`, `ENCRYPTION_KEY`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `ML_ENGINE_BASE_URL=http://127.0.0.1:8000`, `CORS_ALLOWED_ORIGINS`):
+For Docker Compose, configure `NEON_DB_URL` (PostgreSQL JDBC URL), `NEON_DB_USERNAME`, and `NEON_DB_PASSWORD` in the root `.env`; Compose passes these to the backend as `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD`. Also configure `JWT_SECRET`, `ENCRYPTION_KEY`, `BREVO_API_KEY`, and `MAIL_FROM` (a verified Brevo sender address). `ML_ENGINE_BASE_URL` and `CORS_ALLOWED_ORIGINS` have local-development defaults.
 
 ```bash
 cd backend

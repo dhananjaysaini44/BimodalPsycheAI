@@ -68,6 +68,8 @@ class MultimodalFusionResponse(BaseModel):
     participant_id: Optional[str] = None
     response_id: Optional[str] = None
     disclaimer: str
+    crisis_detected: Optional[bool] = None
+    crisis_screening_performed: Optional[bool] = None
 
     @field_validator("score", "probability", "raw_score", "display_score")
     @classmethod

@@ -113,6 +113,7 @@
   - `participant_id`, `expected_participant_id`: optional strings (HTTP `422` if both provided and mismatched)
   - `response_id`, `expected_response_id`: optional strings (HTTP `422` if both provided and mismatched)
   - `use_late_fallback`: `bool = false` (switches regression head to `late_convex`)
+  - `include_crisis_signal`: `bool = false` (when true, checks only the ASR transcript and adds `crisis_detected` plus `crisis_screening_performed` to the response; the transcript is never returned)
   - `prompt`, `phq8_answers`: forbidden leakage fields (HTTP `422` if non-empty)
 - **200 Response (`MultimodalFusionResponse`)**:
   ```json
@@ -139,6 +140,14 @@
     "disclaimer": "Non-diagnostic screening-support estimate only. Not a clinical diagnosis or substitute for professional mental health evaluation."
   }
   ```
+- When `include_crisis_signal=true`, the response additionally contains:
+  ```json
+  {
+    "crisis_detected": false,
+    "crisis_screening_performed": true
+  }
+  ```
+  `crisis_screening_performed=false` means ASR produced no transcript to check; it must not be interpreted as a clear screen. The default response omits both fields to preserve compatibility with strict clients.
 - **Errors**: `422` (mismatched `participant_id`/`response_id`, non-empty `prompt`/`phq8_answers`, or neither `file` nor `text` provided), `503` (models not ready).
 
 ---
