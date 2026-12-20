@@ -1,0 +1,32 @@
+@import "tailwindcss";
+@import url("https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700&display=swap");
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-cloud: #F2EDE7;
+  --color-forest: #4F735C;
+  --color-midnight: #2F2F2F;
+  --color-background: #2F2F2F;
+  --color-foreground: #F2EDE7;
+  --color-accent: #4F735C;
+  --color-muted-foreground: #C8C3BC;
+  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--color-cloud);
+  color: var(--color-midnight);
+  font-family: var(--font-sans);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+html.dark body {
+  background-color: var(--color-midnight);
+  color: var(--color-cloud);
+}
